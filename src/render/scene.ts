@@ -39,6 +39,8 @@ export interface TileHighlight {
 
 interface FloatingTextItem {
   sprite: THREE.Sprite;
+  gx: number;
+  gz: number;
   startY: number;
   age: number;
   duration: number;
@@ -194,8 +196,12 @@ export class TacticalScene {
   public onTileHover?: (x: number | null, z: number | null) => void;
   public onCameraAngleChange?: (angleIndex: number) => void;
   public onFacingArrowClick?: (facing: Facing) => void;
+  public onPrepUnitDrop?: (fromX: number, fromZ: number, toX: number, toZ: number) => void;
   private facingArrowUnitId: string | null = null;
   private hoveredFacingArrow: Facing | null = null;
+  private prepDragEnabled = false;
+  private draggingUnit: { unitId: string; fromX: number; fromZ: number } | null = null;
+  private suppressNextClick = false;
 
   constructor(container: HTMLElement) {
     this.container = container;
@@ -281,10 +287,20 @@ export class TacticalScene {
   private bindEvents(): void {
     const dom = this.renderer.domElement;
 
+    dom.addEventListener('pointerdown', this.handlePointerDown);
     dom.addEventListener('pointermove', this.handlePointerMove);
+    window.addEventListener('pointerup', this.handlePointerUp);
     dom.addEventListener('click', this.handleClick);
     dom.addEventListener('wheel', this.handleWheel, { passive: true });
     window.addEventListener('resize', this.handleResize);
+  }
+
+  public setPrepDragEnabled(enabled: boolean): void {
+    this.prepDragEnabled = enabled;
+    if (!enabled && this.draggingUnit) {
+      this.draggingUnit = null;
+      this.renderer.domElement.style.cursor = 'default';
+    }
   }
 
   private handleResize = (): void => {
@@ -346,8 +362,68 @@ export class TacticalScene {
     return null;
   }
 
+  private pickGroundTileOnly(): { x: number; z: number } | null {
+    this.raycaster.setFromCamera(this.pointer, this.camera);
+    const tileHits = this.raycaster.intersectObjects(this.tileMeshes, false);
+    if (tileHits.length > 0) {
+      const { tileX, tileZ } = tileHits[0].object.userData as { tileX?: number; tileZ?: number };
+      if (typeof tileX === 'number' && typeof tileZ === 'number') {
+        return { x: tileX, z: tileZ };
+      }
+    }
+    return null;
+  }
+
+  private handlePointerDown = (e: PointerEvent): void => {
+    if (!this.prepDragEnabled || e.button !== 0) return;
+    this.updatePointer(e);
+    this.raycaster.setFromCamera(this.pointer, this.camera);
+    const unitHits = this.raycaster.intersectObjects(this.unitGroup.children, true);
+    for (const hit of unitHits) {
+      const uid = hit.object.userData.unitId as string | undefined;
+      if (!uid) continue;
+      const unit = this.unitStates.get(uid);
+      const coord = this.unitCoords.get(uid);
+      if (unit && unit.team === 'player' && coord) {
+        this.draggingUnit = { unitId: uid, fromX: coord.x, fromZ: coord.z };
+        this.renderer.domElement.style.cursor = 'grabbing';
+        return;
+      }
+    }
+  };
+
+  private handlePointerUp = (e: PointerEvent): void => {
+    if (!this.draggingUnit) return;
+    const drag = this.draggingUnit;
+    this.draggingUnit = null;
+    this.renderer.domElement.style.cursor = 'default';
+
+    this.updatePointer(e);
+    const target = this.pickGroundTileOnly();
+    if (target && (target.x !== drag.fromX || target.z !== drag.fromZ)) {
+      this.suppressNextClick = true;
+      this.onPrepUnitDrop?.(drag.fromX, drag.fromZ, target.x, target.z);
+    }
+  };
+
   private handlePointerMove = (e: PointerEvent): void => {
     this.updatePointer(e);
+
+    if (this.draggingUnit) {
+      const ground = this.pickGroundTileOnly();
+      if (ground) {
+        const wp = this.gridToWorld(ground.x, ground.z);
+        const topY = this.tileTopY.get(`${ground.x},${ground.z}`) ?? 0.5;
+        this.hoverOutline.position.set(wp.x, topY + 0.045, wp.z);
+        this.hoverOutline.visible = true;
+        const rig = this.unitRigs.get(this.draggingUnit.unitId);
+        if (rig) {
+          rig.root.position.set(wp.x, topY + 0.45, wp.z);
+        }
+      }
+      return;
+    }
+
     const arrowHit = this.pickFacingArrowAtPointer();
     if (arrowHit !== null) {
       this.hoveredFacingArrow = arrowHit;
@@ -385,6 +461,10 @@ export class TacticalScene {
   };
 
   private handleClick = (e: MouseEvent): void => {
+    if (this.suppressNextClick) {
+      this.suppressNextClick = false;
+      return;
+    }
     this.updatePointer(e);
     const arrowHit = this.pickFacingArrowAtPointer();
     if (arrowHit !== null) {
@@ -1193,12 +1273,15 @@ export class TacticalScene {
     const sprite = new THREE.Sprite(mat);
     const wp = this.gridToWorld(gx, gz);
     const topY = this.tileTopY.get(`${gx},${gz}`) ?? 0.5;
-    const startY = topY + 2.0;
+    const sameTileCount = this.floatingTexts.filter((ft) => ft.gx === gx && ft.gz === gz).length;
+    const delay = sameTileCount * 0.38;
+    const startY = topY + 2.0 + sameTileCount * 0.32;
     sprite.position.set(wp.x, startY, wp.z);
     sprite.scale.set(2.2, 0.55, 1);
+    sprite.visible = delay === 0;
 
     this.fxGroup.add(sprite);
-    this.floatingTexts.push({ sprite, startY, age: 0, duration: 1.15 });
+    this.floatingTexts.push({ sprite, gx, gz, startY, age: -delay, duration: 1.15 });
   }
 
   public spawnMasteryBurst(gx: number, gz: number): void {
@@ -1260,7 +1343,7 @@ export class TacticalScene {
     for (const [id, rig] of this.unitRigs.entries()) {
       let isMoving = false;
       const coord = this.unitCoords.get(id);
-      if (coord) {
+      if (coord && this.draggingUnit?.unitId !== id) {
         const wp = this.gridToWorld(coord.x, coord.z);
         const topY = this.tileTopY.get(`${coord.x},${coord.z}`) ?? 0.5;
         const dist = Math.hypot(wp.x - rig.root.position.x, wp.z - rig.root.position.z);
@@ -1335,10 +1418,15 @@ export class TacticalScene {
       if (p >= 1) this.lunges.splice(i, 1);
     }
 
-    // Floating texts
+    // Floating texts (staggered by negative age delay)
     for (let i = this.floatingTexts.length - 1; i >= 0; i--) {
       const ft = this.floatingTexts[i];
       ft.age += dt;
+      if (ft.age < 0) {
+        ft.sprite.visible = false;
+        continue;
+      }
+      ft.sprite.visible = true;
       const p = ft.age / ft.duration;
       ft.sprite.position.y = ft.startY + p * 0.9;
       (ft.sprite.material as THREE.SpriteMaterial).opacity = Math.max(0, 1 - Math.pow(p, 2));
@@ -1442,7 +1530,9 @@ export class TacticalScene {
   public dispose(): void {
     cancelAnimationFrame(this.rafId);
     const dom = this.renderer.domElement;
+    dom.removeEventListener('pointerdown', this.handlePointerDown);
     dom.removeEventListener('pointermove', this.handlePointerMove);
+    window.removeEventListener('pointerup', this.handlePointerUp);
     dom.removeEventListener('click', this.handleClick);
     dom.removeEventListener('wheel', this.handleWheel);
     window.removeEventListener('resize', this.handleResize);

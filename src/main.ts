@@ -292,6 +292,7 @@ function renderAll(): void {
   }
 
   scene.syncUnits(state.units, state.activeUnitId);
+  scene.setPrepDragEnabled(state.phase === 'prep');
   scene.showFacingArrows(
     state.phase === 'battle' && !animBusy && battleMode === 'facing' && active?.team === 'player'
       ? active.id
@@ -598,6 +599,19 @@ const hud = new TacticalHud(hudRoot, {
     renderAll();
   },
 });
+
+scene.onPrepUnitDrop = (fromX, fromZ, toX, toZ) => {
+  if (state.phase !== 'prep') return;
+  const dragged = state.units.find(
+    (u) => u.team === 'player' && u.x === fromX && u.z === fromZ
+  );
+  if (!dragged) return;
+  if (moveUnitInPrep(state, dragged.id, toX, toZ)) {
+    prepSelectedUnitId = dragged.id;
+    sfx.playMove();
+    renderAll();
+  }
+};
 
 scene.onFacingArrowClick = (facing) => {
   if (state.phase === 'battle' && battleMode === 'facing') {

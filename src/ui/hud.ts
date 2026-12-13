@@ -463,6 +463,7 @@ export class TacticalHud {
         <div style="font-size:13px;font-weight:700;color:var(--accent-gold);margin-bottom:2px;">
           我方出戰隊伍 (${playerUnits.length})
         </div>
+        <div class="prep-drag-hint">⚔️ 可直接拖曳角色調整部署站位（可與隊友互換）</div>
         ${playerUnits
           .map(
             (u) => `
