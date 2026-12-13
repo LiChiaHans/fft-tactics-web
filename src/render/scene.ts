@@ -1,0 +1,1451 @@
+import * as THREE from 'three';
+import { Facing, MapData, TileData, UnitState } from '../types/game';
+import {
+  applyUnitStatusTint,
+  buildUnitMesh,
+  setUnitSpritePose,
+  triggerUnitHitFlash,
+  UnitVisualRig,
+  updateUnitHpBar,
+  updateUnitWeaponMesh,
+} from './models';
+import { getTerrainTileTextures } from './pixelArt';
+import {
+  getPropTexture,
+  getStageBackdropUrl,
+  getWildlifeTextures,
+  PropKind,
+  StageTheme,
+  WildlifeKind,
+} from './environmentArt';
+
+export type VfxKind =
+  | 'slash'
+  | 'heavy_slash'
+  | 'arrow'
+  | 'fire'
+  | 'magic'
+  | 'heal'
+  | 'buff'
+  | 'summon';
+
+export type HighlightKind = 'move' | 'attack' | 'skill' | 'ally' | 'deploy' | 'selected';
+
+export interface TileHighlight {
+  x: number;
+  z: number;
+  kind: HighlightKind;
+}
+
+interface FloatingTextItem {
+  sprite: THREE.Sprite;
+  startY: number;
+  age: number;
+  duration: number;
+}
+
+interface ParticleBurstItem {
+  points: THREE.Points;
+  velocities: Float32Array;
+  age: number;
+  duration: number;
+}
+
+interface LungeAnim {
+  unitId: string;
+  dx: number;
+  dz: number;
+  age: number;
+  duration: number;
+}
+
+interface VfxAnim {
+  obj: THREE.Object3D;
+  age: number;
+  duration: number;
+  onUpdate: (p: number, dt: number) => void;
+}
+
+interface SwayPropItem {
+  sprite: THREE.Sprite;
+  baseX: number;
+  phase: number;
+}
+
+interface BirdItem {
+  sprite: THREE.Sprite;
+  textures: [THREE.CanvasTexture, THREE.CanvasTexture];
+  centerX: number;
+  centerZ: number;
+  radius: number;
+  speed: number;
+  angle: number;
+  baseY: number;
+  phase: number;
+}
+
+interface ButterflyItem {
+  sprite: THREE.Sprite;
+  textures: [THREE.CanvasTexture, THREE.CanvasTexture];
+  baseX: number;
+  baseY: number;
+  baseZ: number;
+  phase: number;
+}
+
+interface CritterItem {
+  sprite: THREE.Sprite;
+  textures: [THREE.CanvasTexture, THREE.CanvasTexture];
+  baseX: number;
+  baseY: number;
+  baseZ: number;
+  phase: number;
+}
+
+const TILE_SIZE = 1.6;
+const HEIGHT_STEP = 0.55;
+const CAMERA_PITCH_DEG = 38;
+const YAW_ANGLES_RAD = [
+  Math.PI * 0.25, // 45 deg
+  Math.PI * 0.75, // 135 deg
+  Math.PI * 1.25, // 225 deg
+  Math.PI * 1.75, // 315 deg
+];
+
+const HIGHLIGHT_COLORS: Record<HighlightKind, number> = {
+  move: 0x3b82f6,
+  attack: 0xef4444,
+  skill: 0xa855f7,
+  ally: 0x10b981,
+  deploy: 0x06b6d4,
+  selected: 0xfbbf24,
+};
+
+function easeOutCubic(t: number): number {
+  return 1 - Math.pow(1 - t, 3);
+}
+
+function facingToYaw(facing: Facing): number {
+  switch (facing) {
+    case 0:
+      return Math.PI; // -Z (North)
+    case 1:
+      return Math.PI * 0.5; // +X (East)
+    case 2:
+      return 0; // +Z (South)
+    case 3:
+      return -Math.PI * 0.5; // -X (West)
+  }
+}
+
+export class TacticalScene {
+  private container: HTMLElement;
+  private backdropEl: HTMLDivElement;
+  private scene: THREE.Scene;
+  private camera: THREE.OrthographicCamera;
+  private renderer: THREE.WebGLRenderer;
+
+  private mapGroup = new THREE.Group();
+  private decorGroup = new THREE.Group();
+  private wildlifeGroup = new THREE.Group();
+  private highlightGroup = new THREE.Group();
+  private unitGroup = new THREE.Group();
+  private facingArrowGroup = new THREE.Group();
+  private fxGroup = new THREE.Group();
+
+  private swayProps: SwayPropItem[] = [];
+  private birds: BirdItem[] = [];
+  private butterflies: ButterflyItem[] = [];
+  private critters: CritterItem[] = [];
+  private fireflyPoints: THREE.Points | null = null;
+  private fireflyBaseY: Float32Array | null = null;
+  private rainPoints: THREE.Points | null = null;
+
+  private currentMap: MapData | null = null;
+  private tileTopY = new Map<string, number>();
+  private tileMeshes: THREE.Object3D[] = [];
+  private unitRigs = new Map<string, UnitVisualRig>();
+  private unitCoords = new Map<string, { x: number; z: number }>();
+  private unitStates = new Map<string, UnitState>();
+
+  private hoverOutline: THREE.Mesh;
+  private hoveredTile: { x: number; z: number } | null = null;
+
+  private angleIndex = 0;
+  private currentYaw = YAW_ANGLES_RAD[0];
+  private animStartYaw = YAW_ANGLES_RAD[0];
+  private animTargetYaw = YAW_ANGLES_RAD[0];
+  private yawAnimProgress = 1;
+  private zoomFactor = 1;
+
+  private floatingTexts: FloatingTextItem[] = [];
+  private bursts: ParticleBurstItem[] = [];
+  private lunges: LungeAnim[] = [];
+  private vfxList: VfxAnim[] = [];
+  private shakeTimer = 0;
+  private shakeIntensity = 0;
+
+  private raycaster = new THREE.Raycaster();
+  private pointer = new THREE.Vector2();
+  private lastTime = performance.now();
+  private rafId = 0;
+
+  public onTileClick?: (x: number, z: number) => void;
+  public onTileHover?: (x: number | null, z: number | null) => void;
+  public onCameraAngleChange?: (angleIndex: number) => void;
+  public onFacingArrowClick?: (facing: Facing) => void;
+  private facingArrowUnitId: string | null = null;
+  private hoveredFacingArrow: Facing | null = null;
+
+  constructor(container: HTMLElement) {
+    this.container = container;
+    this.backdropEl = document.createElement('div');
+    this.backdropEl.className = 'stage-backdrop';
+    container.appendChild(this.backdropEl);
+
+    this.scene = new THREE.Scene();
+    this.scene.background = null;
+    this.scene.fog = new THREE.FogExp2(0x0b1120, 0.012);
+
+    const w = container.clientWidth || window.innerWidth;
+    const h = container.clientHeight || window.innerHeight;
+    const aspect = w / Math.max(1, h);
+    const frustum = 11.5;
+
+    this.camera = new THREE.OrthographicCamera(
+      -frustum * aspect,
+      frustum * aspect,
+      frustum,
+      -frustum,
+      0.1,
+      120
+    );
+
+    this.renderer = new THREE.WebGLRenderer({
+      antialias: false,
+      alpha: true,
+      powerPreference: 'high-performance',
+    });
+    this.renderer.setSize(w, h);
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    this.renderer.shadowMap.enabled = true;
+    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    container.appendChild(this.renderer.domElement);
+
+    // Lighting
+    const hemi = new THREE.HemisphereLight(0xc7d2fe, 0x1e293b, 0.95);
+    this.scene.add(hemi);
+
+    const dirLight = new THREE.DirectionalLight(0xfffbeb, 1.35);
+    dirLight.position.set(14, 24, 12);
+    dirLight.castShadow = true;
+    dirLight.shadow.mapSize.set(1024, 1024);
+    dirLight.shadow.camera.near = 1;
+    dirLight.shadow.camera.far = 60;
+    const d = 14;
+    dirLight.shadow.camera.left = -d;
+    dirLight.shadow.camera.right = d;
+    dirLight.shadow.camera.top = d;
+    dirLight.shadow.camera.bottom = -d;
+    this.scene.add(dirLight);
+
+    const rimLight = new THREE.DirectionalLight(0x60a5fa, 0.45);
+    rimLight.position.set(-14, 10, -14);
+    this.scene.add(rimLight);
+
+    // Hover outline tile
+    this.hoverOutline = new THREE.Mesh(
+      new THREE.RingGeometry(TILE_SIZE * 0.36, TILE_SIZE * 0.46, 4),
+      new THREE.MeshBasicMaterial({ color: 0xffffff, side: THREE.DoubleSide, transparent: true, opacity: 0.9 })
+    );
+    this.hoverOutline.rotation.x = -Math.PI / 2;
+    this.hoverOutline.rotation.z = Math.PI / 4;
+    this.hoverOutline.visible = false;
+
+    this.scene.add(
+      this.mapGroup,
+      this.decorGroup,
+      this.wildlifeGroup,
+      this.highlightGroup,
+      this.unitGroup,
+      this.facingArrowGroup,
+      this.fxGroup,
+      this.hoverOutline
+    );
+
+    this.updateCameraTransform();
+    this.bindEvents();
+    this.animate();
+  }
+
+  private bindEvents(): void {
+    const dom = this.renderer.domElement;
+
+    dom.addEventListener('pointermove', this.handlePointerMove);
+    dom.addEventListener('click', this.handleClick);
+    dom.addEventListener('wheel', this.handleWheel, { passive: true });
+    window.addEventListener('resize', this.handleResize);
+  }
+
+  private handleResize = (): void => {
+    const w = this.container.clientWidth || window.innerWidth;
+    const h = this.container.clientHeight || window.innerHeight;
+    const aspect = w / Math.max(1, h);
+    const frustum = 11.5 / this.zoomFactor;
+    this.camera.left = -frustum * aspect;
+    this.camera.right = frustum * aspect;
+    this.camera.top = frustum;
+    this.camera.bottom = -frustum;
+    this.camera.updateProjectionMatrix();
+    this.renderer.setSize(w, h);
+  };
+
+  private handleWheel = (e: WheelEvent): void => {
+    const delta = e.deltaY > 0 ? -0.08 : 0.08;
+    this.zoomFactor = Math.max(0.65, Math.min(1.65, this.zoomFactor + delta));
+    this.handleResize();
+  };
+
+  private updatePointer(e: PointerEvent | MouseEvent): void {
+    const rect = this.renderer.domElement.getBoundingClientRect();
+    this.pointer.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+    this.pointer.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+  }
+
+  private pickTileAtPointer(): { x: number; z: number } | null {
+    this.raycaster.setFromCamera(this.pointer, this.camera);
+
+    // Check units first (makes clicking flying units accurate)
+    const unitHits = this.raycaster.intersectObjects(this.unitGroup.children, true);
+    for (const hit of unitHits) {
+      const uid = hit.object.userData.unitId as string | undefined;
+      if (uid && this.unitCoords.has(uid)) {
+        return this.unitCoords.get(uid)!;
+      }
+    }
+
+    // Fallback to terrain tiles
+    const tileHits = this.raycaster.intersectObjects(this.tileMeshes, false);
+    if (tileHits.length > 0) {
+      const { tileX, tileZ } = tileHits[0].object.userData as { tileX?: number; tileZ?: number };
+      if (typeof tileX === 'number' && typeof tileZ === 'number') {
+        return { x: tileX, z: tileZ };
+      }
+    }
+    return null;
+  }
+
+  private pickFacingArrowAtPointer(): Facing | null {
+    if (this.facingArrowGroup.children.length === 0) return null;
+    this.raycaster.setFromCamera(this.pointer, this.camera);
+    const hits = this.raycaster.intersectObjects(this.facingArrowGroup.children, true);
+    for (const hit of hits) {
+      const f = hit.object.userData.facingArrow as Facing | undefined;
+      if (f !== undefined) return f;
+    }
+    return null;
+  }
+
+  private handlePointerMove = (e: PointerEvent): void => {
+    this.updatePointer(e);
+    const arrowHit = this.pickFacingArrowAtPointer();
+    if (arrowHit !== null) {
+      this.hoveredFacingArrow = arrowHit;
+      this.updateFacingArrowHighlights();
+      if (this.facingArrowUnitId) {
+        const rig = this.unitRigs.get(this.facingArrowUnitId);
+        if (rig) rig.facingGroup.rotation.y = facingToYaw(arrowHit);
+      }
+      this.hoverOutline.visible = false;
+      this.renderer.domElement.style.cursor = 'pointer';
+      return;
+    } else if (this.hoveredFacingArrow !== null) {
+      this.hoveredFacingArrow = null;
+      this.updateFacingArrowHighlights();
+      this.renderer.domElement.style.cursor = 'default';
+    }
+
+    const hit = this.pickTileAtPointer();
+    if (!hit) {
+      if (this.hoveredTile) {
+        this.hoveredTile = null;
+        this.hoverOutline.visible = false;
+        this.onTileHover?.(null, null);
+      }
+      return;
+    }
+    if (!this.hoveredTile || this.hoveredTile.x !== hit.x || this.hoveredTile.z !== hit.z) {
+      this.hoveredTile = hit;
+      const wp = this.gridToWorld(hit.x, hit.z);
+      const topY = this.tileTopY.get(`${hit.x},${hit.z}`) ?? 0;
+      this.hoverOutline.position.set(wp.x, topY + 0.045, wp.z);
+      this.hoverOutline.visible = true;
+      this.onTileHover?.(hit.x, hit.z);
+    }
+  };
+
+  private handleClick = (e: MouseEvent): void => {
+    this.updatePointer(e);
+    const arrowHit = this.pickFacingArrowAtPointer();
+    if (arrowHit !== null) {
+      this.onFacingArrowClick?.(arrowHit);
+      return;
+    }
+    const hit = this.pickTileAtPointer();
+    if (hit) {
+      this.onTileClick?.(hit.x, hit.z);
+    }
+  };
+
+  private updateFacingArrowHighlights(): void {
+    for (const child of this.facingArrowGroup.children) {
+      const f = child.userData.facingArrow as Facing | undefined;
+      const mesh = child as THREE.Mesh;
+      const mat = mesh.material as THREE.MeshBasicMaterial;
+      if (f === this.hoveredFacingArrow) {
+        mat.color.setHex(0xffffff);
+        mesh.scale.setScalar(1.3);
+      } else {
+        mat.color.setHex(0xfacc15);
+        mesh.scale.setScalar(1.0);
+      }
+    }
+  }
+
+  public showFacingArrows(unitId: string | null): void {
+    if (this.facingArrowUnitId === unitId) return;
+    this.facingArrowUnitId = unitId;
+    this.hoveredFacingArrow = null;
+    this.clearAndDisposeGroup(this.facingArrowGroup);
+    if (!unitId) return;
+
+    const coord = this.unitCoords.get(unitId);
+    if (!coord) return;
+    const wp = this.gridToWorld(coord.x, coord.z);
+    const topY = this.tileTopY.get(`${coord.x},${coord.z}`) ?? 0.5;
+
+    const dirs: Array<{ facing: Facing; dx: number; dz: number; rotY: number }> = [
+      { facing: 0, dx: 0, dz: -0.95, rotY: Math.PI },
+      { facing: 1, dx: 0.95, dz: 0, rotY: Math.PI * 0.5 },
+      { facing: 2, dx: 0, dz: 0.95, rotY: 0 },
+      { facing: 3, dx: -0.95, dz: 0, rotY: -Math.PI * 0.5 },
+    ];
+
+    for (const d of dirs) {
+      const geo = new THREE.ConeGeometry(0.24, 0.44, 4);
+      geo.rotateX(Math.PI / 2);
+      const mat = new THREE.MeshBasicMaterial({
+        color: 0xfacc15,
+        transparent: true,
+        opacity: 0.92,
+      });
+      const cone = new THREE.Mesh(geo, mat);
+      cone.position.set(wp.x + d.dx, topY + 0.18, wp.z + d.dz);
+      cone.rotation.y = d.rotY;
+      cone.userData.facingArrow = d.facing;
+      this.facingArrowGroup.add(cone);
+    }
+  }
+
+  public rotateLeft(): void {
+    this.setCameraAngle((this.angleIndex + 3) % 4);
+  }
+
+  public rotateRight(): void {
+    this.setCameraAngle((this.angleIndex + 1) % 4);
+  }
+
+  public setCameraAngle(index: number): void {
+    const next = ((index % 4) + 4) % 4;
+    if (next === this.angleIndex && this.yawAnimProgress >= 1) return;
+
+    this.angleIndex = next;
+    this.animStartYaw = this.currentYaw;
+    let target = YAW_ANGLES_RAD[next];
+    // Shortest angular path
+    let diff = target - this.animStartYaw;
+    while (diff > Math.PI) diff -= Math.PI * 2;
+    while (diff < -Math.PI) diff += Math.PI * 2;
+    this.animTargetYaw = this.animStartYaw + diff;
+    this.yawAnimProgress = 0;
+    this.backdropEl.style.backgroundPosition = `${20 + this.angleIndex * 20}% 50%`;
+    this.onCameraAngleChange?.(this.angleIndex);
+  }
+
+  public getCameraAngle(): number {
+    return this.angleIndex;
+  }
+
+  private updateCameraTransform(): void {
+    const dist = 28;
+    const pitch = THREE.MathUtils.degToRad(CAMERA_PITCH_DEG);
+    const horiz = Math.cos(pitch) * dist;
+    const y = Math.sin(pitch) * dist + 1.5;
+    const x = Math.sin(this.currentYaw) * horiz;
+    const z = Math.cos(this.currentYaw) * horiz;
+    this.camera.position.set(x, y, z);
+    this.camera.lookAt(0, 1.0, 0);
+  }
+
+  private gridToWorld(gx: number, gz: number): { x: number; z: number } {
+    const w = this.currentMap?.width ?? 10;
+    const d = this.currentMap?.depth ?? 10;
+    return {
+      x: (gx - (w - 1) / 2) * TILE_SIZE,
+      z: (gz - (d - 1) / 2) * TILE_SIZE,
+    };
+  }
+
+  private clearAndDisposeGroup(group: THREE.Group): void {
+    while (group.children.length > 0) {
+      const child = group.children[0];
+      group.remove(child);
+      child.traverse((obj) => {
+        if ((obj as THREE.Mesh).geometry) {
+          (obj as THREE.Mesh).geometry.dispose();
+        }
+        const mat = (obj as THREE.Mesh).material;
+        if (Array.isArray(mat)) {
+          mat.forEach((m) => m.dispose());
+        } else if (mat) {
+          mat.dispose();
+        }
+      });
+    }
+  }
+
+  public loadMap(map: MapData): void {
+    this.currentMap = map;
+    this.tileTopY.clear();
+    this.tileMeshes = [];
+
+    this.clearAndDisposeGroup(this.mapGroup);
+    this.clearAndDisposeGroup(this.decorGroup);
+    this.clearAndDisposeGroup(this.wildlifeGroup);
+    this.swayProps = [];
+    this.birds = [];
+    this.butterflies = [];
+    this.critters = [];
+    this.fireflyPoints = null;
+    this.fireflyBaseY = null;
+    this.rainPoints = null;
+    this.setHighlights([]);
+
+    const theme: StageTheme =
+      map.id.includes('crystal') || map.name.includes('峽谷')
+        ? 'crystal_canyon'
+        : 'rainy_bridge';
+    this.backdropEl.style.backgroundImage = `url("${getStageBackdropUrl(theme)}")`;
+    this.backdropEl.style.backgroundPosition = `${20 + this.angleIndex * 20}% 50%`;
+    this.scene.fog = new THREE.FogExp2(theme === 'crystal_canyon' ? 0x160d2a : 0x0b1120, 0.012);
+
+    for (const tile of map.tiles) {
+      const wp = this.gridToWorld(tile.x, tile.z);
+      const topY = this.buildTileMesh(tile, wp.x, wp.z);
+      this.tileTopY.set(`${tile.x},${tile.z}`, topY);
+    }
+
+    this.populateScenery(map, theme);
+    this.populateWildlifeAndWeather(map, theme);
+  }
+
+  private addDecorSprite(
+    kind: PropKind,
+    wx: number,
+    wy: number,
+    wz: number,
+    scale: number,
+    sway = false,
+    phase = 0
+  ): void {
+    const tex = getPropTexture(kind);
+    const mat = new THREE.SpriteMaterial({
+      map: tex,
+      transparent: true,
+      alphaTest: 0.5,
+    });
+    const sprite = new THREE.Sprite(mat);
+    sprite.scale.set(scale, scale, 1);
+    sprite.position.set(wx, wy + scale * 0.45, wz);
+    this.decorGroup.add(sprite);
+    if (sway) {
+      this.swayProps.push({ sprite, baseX: wx, phase });
+    }
+  }
+
+  private populateScenery(map: MapData, theme: StageTheme): void {
+    const isEdge = (x: number, z: number) =>
+      x === 0 || z === 0 || x === map.width - 1 || z === map.depth - 1;
+
+    for (const tile of map.tiles) {
+      const hash = (tile.x * 73856093) ^ (tile.z * 19349663);
+      const pseudo = Math.abs(hash) % 100;
+      const wp = this.gridToWorld(tile.x, tile.z);
+      const topY = this.tileTopY.get(`${tile.x},${tile.z}`) ?? 0.5;
+
+      // Edge grass or high stone -> trees
+      if (tile.terrain === 'grass' && isEdge(tile.x, tile.z) && pseudo < 42) {
+        const cornerX = tile.x === 0 ? -0.45 : tile.x === map.width - 1 ? 0.45 : (pseudo % 2 === 0 ? -0.42 : 0.42);
+        const cornerZ = tile.z === 0 ? -0.45 : tile.z === map.depth - 1 ? 0.45 : (pseudo % 3 === 0 ? -0.42 : 0.42);
+        const treeKind: PropKind = pseudo % 2 === 0 ? 'tree_pine' : 'tree_oak';
+        this.addDecorSprite(treeKind, wp.x + cornerX, topY, wp.z + cornerZ, 1.35, true, pseudo * 0.1);
+      } else if (tile.terrain === 'grass' && pseudo < 38) {
+        // Scatter flowers & grass tufts at tile corners (leaving center clear for units)
+        const offsetX = pseudo % 2 === 0 ? -0.46 : 0.46;
+        const offsetZ = pseudo % 3 === 0 ? -0.46 : 0.46;
+        const kind: PropKind =
+          pseudo < 13 ? 'flower_yellow' : pseudo < 25 ? 'flower_blue' : 'grass_tuft';
+        this.addDecorSprite(kind, wp.x + offsetX, topY, wp.z + offsetZ, 0.52);
+      } else if (tile.terrain === 'stone' && pseudo < 26) {
+        const offsetX = pseudo % 2 === 0 ? -0.44 : 0.44;
+        const offsetZ = pseudo % 3 === 0 ? -0.44 : 0.44;
+        this.addDecorSprite('rock_mossy', wp.x + offsetX, topY, wp.z + offsetZ, 0.56);
+      } else if (tile.terrain === 'bridge' && theme === 'rainy_bridge' && (tile.x === 4 || tile.x === 5)) {
+        const sideX = tile.x === 4 ? -0.58 : 0.58;
+        this.addDecorSprite('lantern', wp.x + sideX, topY, wp.z, 0.85);
+      } else if (tile.terrain === 'crystal' && theme === 'crystal_canyon' && pseudo < 45) {
+        const offsetX = pseudo % 2 === 0 ? -0.48 : 0.48;
+        const offsetZ = pseudo % 3 === 0 ? -0.48 : 0.48;
+        this.addDecorSprite('crystal_cluster', wp.x + offsetX, topY, wp.z + offsetZ, 0.65);
+      }
+    }
+  }
+
+  private populateWildlifeAndWeather(map: MapData, theme: StageTheme): void {
+    // 1. 3 gliding 2-frame birds high above the map
+    const birdTextures = getWildlifeTextures('bird');
+    for (let i = 0; i < 3; i++) {
+      const mat = new THREE.SpriteMaterial({
+        map: birdTextures[0],
+        transparent: true,
+        alphaTest: 0.5,
+      });
+      const sprite = new THREE.Sprite(mat);
+      sprite.scale.set(0.65, 0.65, 1);
+      this.wildlifeGroup.add(sprite);
+      this.birds.push({
+        sprite,
+        textures: birdTextures,
+        centerX: (i - 1) * 1.5,
+        centerZ: (i - 1) * 1.2,
+        radius: 5.5 + i * 1.8,
+        speed: 0.35 + i * 0.08,
+        angle: i * 2.1,
+        baseY: 6.2 + i * 0.7,
+        phase: i * 1.3,
+      });
+    }
+
+    // 2. Ground critters (bunny on edge grass, frog near water/grass)
+    const grassTiles = map.tiles.filter((t) => t.terrain === 'grass' && t.walkable);
+    const critterSpecs: Array<{ kind: WildlifeKind; tile: TileData | undefined }> = [
+      { kind: 'bunny', tile: grassTiles[0] },
+      { kind: 'frog', tile: map.tiles.find((t) => t.terrain === 'water') ?? grassTiles[grassTiles.length - 1] },
+    ];
+    critterSpecs.forEach((spec, idx) => {
+      if (!spec.tile) return;
+      const textures = getWildlifeTextures(spec.kind);
+      const wp = this.gridToWorld(spec.tile.x, spec.tile.z);
+      const topY = this.tileTopY.get(`${spec.tile.x},${spec.tile.z}`) ?? 0.5;
+      const mat = new THREE.SpriteMaterial({
+        map: textures[0],
+        transparent: true,
+        alphaTest: 0.5,
+      });
+      const sprite = new THREE.Sprite(mat);
+      sprite.scale.set(0.48, 0.48, 1);
+      const bx = wp.x + (idx === 0 ? -0.45 : 0.45);
+      const bz = wp.z + (idx === 0 ? 0.45 : -0.45);
+      sprite.position.set(bx, topY + 0.24, bz);
+      this.wildlifeGroup.add(sprite);
+      this.critters.push({
+        sprite,
+        textures,
+        baseX: bx,
+        baseY: topY + 0.24,
+        baseZ: bz,
+        phase: idx * 1.7,
+      });
+    });
+
+    // 3. Theme-specific ambient creatures & weather
+    if (theme === 'rainy_bridge') {
+      // 8 glowing fireflies
+      const count = 8;
+      const pos = new Float32Array(count * 3);
+      this.fireflyBaseY = new Float32Array(count);
+      for (let i = 0; i < count; i++) {
+        pos[i * 3] = (Math.random() - 0.5) * map.width * TILE_SIZE * 0.9;
+        const by = 1.2 + Math.random() * 2.2;
+        pos[i * 3 + 1] = by;
+        this.fireflyBaseY[i] = by;
+        pos[i * 3 + 2] = (Math.random() - 0.5) * map.depth * TILE_SIZE * 0.9;
+      }
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+      const mat = new THREE.PointsMaterial({
+        color: 0xd9f99d,
+        size: 0.22,
+        transparent: true,
+        opacity: 0.85,
+        depthWrite: false,
+      });
+      this.fireflyPoints = new THREE.Points(geo, mat);
+      this.wildlifeGroup.add(this.fireflyPoints);
+
+      // Gentle slanted rain streaks
+      const rainCount = 70;
+      const rPos = new Float32Array(rainCount * 3);
+      for (let i = 0; i < rainCount; i++) {
+        rPos[i * 3] = (Math.random() - 0.5) * 24;
+        rPos[i * 3 + 1] = Math.random() * 14;
+        rPos[i * 3 + 2] = (Math.random() - 0.5) * 24;
+      }
+      const rGeo = new THREE.BufferGeometry();
+      rGeo.setAttribute('position', new THREE.BufferAttribute(rPos, 3));
+      const rMat = new THREE.PointsMaterial({
+        color: 0x93c5fd,
+        size: 0.12,
+        transparent: true,
+        opacity: 0.45,
+        depthWrite: false,
+      });
+      this.rainPoints = new THREE.Points(rGeo, rMat);
+      this.wildlifeGroup.add(this.rainPoints);
+    } else {
+      // 5 fluttering butterflies in crystal_canyon
+      const bTex = getWildlifeTextures('butterfly');
+      for (let i = 0; i < 5; i++) {
+        const mat = new THREE.SpriteMaterial({
+          map: bTex[0],
+          transparent: true,
+          alphaTest: 0.5,
+        });
+        const sprite = new THREE.Sprite(mat);
+        sprite.scale.set(0.45, 0.45, 1);
+        const bx = (Math.random() - 0.5) * map.width * TILE_SIZE * 0.7;
+        const by = 1.6 + Math.random() * 2.0;
+        const bz = (Math.random() - 0.5) * map.depth * TILE_SIZE * 0.7;
+        sprite.position.set(bx, by, bz);
+        this.wildlifeGroup.add(sprite);
+        this.butterflies.push({
+          sprite,
+          textures: bTex,
+          baseX: bx,
+          baseY: by,
+          baseZ: bz,
+          phase: i * 1.4,
+        });
+      }
+
+      // Rising astral motes
+      const moteCount = 12;
+      const pos = new Float32Array(moteCount * 3);
+      this.fireflyBaseY = new Float32Array(moteCount);
+      for (let i = 0; i < moteCount; i++) {
+        pos[i * 3] = (Math.random() - 0.5) * map.width * TILE_SIZE * 0.85;
+        const by = 0.8 + Math.random() * 3.0;
+        pos[i * 3 + 1] = by;
+        this.fireflyBaseY[i] = by;
+        pos[i * 3 + 2] = (Math.random() - 0.5) * map.depth * TILE_SIZE * 0.85;
+      }
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+      const mat = new THREE.PointsMaterial({
+        color: 0x67e8f9,
+        size: 0.2,
+        transparent: true,
+        opacity: 0.8,
+        depthWrite: false,
+      });
+      this.fireflyPoints = new THREE.Points(geo, mat);
+      this.wildlifeGroup.add(this.fireflyPoints);
+    }
+  }
+
+  private buildTileMesh(tile: TileData, wx: number, wz: number): number {
+    const tex = getTerrainTileTextures(tile.terrain);
+    const h = Math.max(0.25, (tile.height + 1) * HEIGHT_STEP);
+    const topY = tile.terrain === 'chasm' ? 0.05 : tile.height * HEIGHT_STEP;
+
+    if (tile.terrain === 'chasm') {
+      const voidPlane = new THREE.Mesh(
+        new THREE.BoxGeometry(TILE_SIZE * 0.96, 0.1, TILE_SIZE * 0.96),
+        new THREE.MeshStandardMaterial({ map: tex.top, roughness: 0.95 })
+      );
+      voidPlane.position.set(wx, -0.2, wz);
+      voidPlane.userData = { tileX: tile.x, tileZ: tile.z };
+      this.mapGroup.add(voidPlane);
+      this.tileMeshes.push(voidPlane);
+      return 0.05;
+    }
+
+    const blockHeight = tile.terrain === 'wall' ? h + 1.2 : h;
+    const isWater = tile.terrain === 'water';
+    const isCrystal = tile.terrain === 'crystal';
+
+    const sideMat = new THREE.MeshStandardMaterial({
+      map: tex.side,
+      roughness: 0.85,
+    });
+    const topMat = new THREE.MeshStandardMaterial({
+      map: tex.top,
+      emissive: isCrystal ? 0x0ea5e9 : 0x000000,
+      emissiveIntensity: isCrystal ? 0.25 : 0,
+      transparent: isWater,
+      opacity: isWater ? 0.86 : 1,
+      roughness: isWater ? 0.25 : 0.75,
+    });
+
+    const box = new THREE.Mesh(
+      new THREE.BoxGeometry(TILE_SIZE * 0.96, blockHeight, TILE_SIZE * 0.96),
+      [sideMat, sideMat, topMat, sideMat, sideMat, sideMat]
+    );
+    const centerY = topY - blockHeight / 2 + (tile.terrain === 'wall' ? 1.2 : 0);
+    box.position.set(wx, centerY, wz);
+    box.receiveShadow = true;
+    box.castShadow = true;
+    box.userData = { tileX: tile.x, tileZ: tile.z };
+    this.mapGroup.add(box);
+    this.tileMeshes.push(box);
+
+    // Subtle tile border frame for crisp grid readability
+    const edges = new THREE.EdgesGeometry(new THREE.BoxGeometry(TILE_SIZE * 0.96, 0.02, TILE_SIZE * 0.96));
+    const line = new THREE.LineSegments(
+      edges,
+      new THREE.LineBasicMaterial({ color: 0x0f172a, transparent: true, opacity: 0.35 })
+    );
+    line.position.set(wx, topY + 0.01 + (tile.terrain === 'wall' ? 1.2 : 0), wz);
+    this.mapGroup.add(line);
+
+    if (isCrystal) {
+      const shard = new THREE.Mesh(
+        new THREE.OctahedronGeometry(0.18, 0),
+        new THREE.MeshStandardMaterial({
+          color: 0x7dd3fc,
+          emissive: 0x38bdf8,
+          emissiveIntensity: 0.8,
+          flatShading: true,
+        })
+      );
+      shard.position.set(wx + 0.45, topY + 0.22, wz - 0.45);
+      this.mapGroup.add(shard);
+    }
+
+    return topY;
+  }
+
+  public setHighlights(highlights: TileHighlight[]): void {
+    while (this.highlightGroup.children.length > 0) {
+      this.highlightGroup.remove(this.highlightGroup.children[0]);
+    }
+    for (const hl of highlights) {
+      const wp = this.gridToWorld(hl.x, hl.z);
+      const topY = this.tileTopY.get(`${hl.x},${hl.z}`) ?? 0.1;
+      const plane = new THREE.Mesh(
+        new THREE.PlaneGeometry(TILE_SIZE * 0.86, TILE_SIZE * 0.86),
+        new THREE.MeshBasicMaterial({
+          color: HIGHLIGHT_COLORS[hl.kind],
+          transparent: true,
+          opacity: hl.kind === 'selected' ? 0.55 : 0.42,
+          side: THREE.DoubleSide,
+          depthWrite: false,
+        })
+      );
+      plane.rotation.x = -Math.PI / 2;
+      plane.position.set(wp.x, topY + 0.025, wp.z);
+      this.highlightGroup.add(plane);
+    }
+  }
+
+  public syncUnits(units: UnitState[], activeUnitId: string | null): void {
+    const aliveIds = new Set<string>();
+
+    for (const unit of units) {
+      if (!unit.alive) continue;
+      aliveIds.add(unit.id);
+      this.unitCoords.set(unit.id, { x: unit.x, z: unit.z });
+      this.unitStates.set(unit.id, unit);
+
+      let rig = this.unitRigs.get(unit.id);
+      if (rig && (rig.currentJobId !== unit.job || rig.isFlying !== unit.canFly)) {
+        this.unitGroup.remove(rig.root);
+        this.unitRigs.delete(unit.id);
+        rig = undefined;
+      }
+
+      if (!rig) {
+        rig = buildUnitMesh(unit);
+        const wp = this.gridToWorld(unit.x, unit.z);
+        const topY = this.tileTopY.get(`${unit.x},${unit.z}`) ?? 0.5;
+        rig.root.position.set(wp.x, topY, wp.z);
+        this.unitGroup.add(rig.root);
+        this.unitRigs.set(unit.id, rig);
+      }
+
+      updateUnitWeaponMesh(rig, unit);
+      updateUnitHpBar(rig, unit);
+      applyUnitStatusTint(rig, unit);
+
+      if (!(this.hoveredFacingArrow !== null && unit.id === this.facingArrowUnitId)) {
+        rig.facingGroup.rotation.y = facingToYaw(unit.facing);
+      }
+      rig.activeRing.visible = unit.id === activeUnitId;
+      rig.shadowDisc.visible = unit.canFly;
+    }
+
+    // Remove dead/absent units
+    for (const [id, rig] of this.unitRigs.entries()) {
+      if (!aliveIds.has(id)) {
+        this.unitGroup.remove(rig.root);
+        this.unitRigs.delete(id);
+        this.unitCoords.delete(id);
+        this.unitStates.delete(id);
+      }
+    }
+  }
+
+  public playAttackLunge(unitId: string, targetX: number, targetZ: number): void {
+    const coord = this.unitCoords.get(unitId);
+    const rig = this.unitRigs.get(unitId);
+    const unit = this.unitStates.get(unitId);
+    if (rig && unit) {
+      setUnitSpritePose(rig, unit, 'attack', 0.28);
+    }
+    if (!coord) return;
+    const dx = Math.sign(targetX - coord.x) * 0.45;
+    const dz = Math.sign(targetZ - coord.z) * 0.45;
+    this.lunges.push({ unitId, dx, dz, age: 0, duration: 0.24 });
+  }
+
+  public playCastAnimation(unitId: string, colorHex: number): void {
+    const rig = this.unitRigs.get(unitId);
+    const unit = this.unitStates.get(unitId);
+    const coord = this.unitCoords.get(unitId);
+    if (rig && unit) {
+      setUnitSpritePose(rig, unit, 'cast', 0.36);
+    }
+    if (!coord) return;
+
+    const wp = this.gridToWorld(coord.x, coord.z);
+    const topY = this.tileTopY.get(`${coord.x},${coord.z}`) ?? 0.5;
+
+    const group = new THREE.Group();
+    group.position.set(wp.x, topY + 0.06, wp.z);
+
+    const outerRing = new THREE.Mesh(
+      new THREE.RingGeometry(0.55, 0.72, 24),
+      new THREE.MeshBasicMaterial({
+        color: colorHex,
+        side: THREE.DoubleSide,
+        transparent: true,
+        opacity: 0.9,
+        depthWrite: false,
+      })
+    );
+    outerRing.rotation.x = -Math.PI / 2;
+
+    const innerRing = new THREE.Mesh(
+      new THREE.RingGeometry(0.28, 0.38, 6),
+      new THREE.MeshBasicMaterial({
+        color: 0xffffff,
+        side: THREE.DoubleSide,
+        transparent: true,
+        opacity: 0.85,
+        depthWrite: false,
+      })
+    );
+    innerRing.rotation.x = -Math.PI / 2;
+
+    group.add(outerRing, innerRing);
+    this.fxGroup.add(group);
+
+    this.vfxList.push({
+      obj: group,
+      age: 0,
+      duration: 0.36,
+      onUpdate: (p) => {
+        outerRing.rotation.z = p * Math.PI * 2;
+        innerRing.rotation.z = -p * Math.PI * 3;
+        const s = 0.7 + Math.sin(p * Math.PI) * 0.5;
+        group.scale.set(s, 1, s);
+        (outerRing.material as THREE.MeshBasicMaterial).opacity = 1 - p * 0.6;
+      },
+    });
+  }
+
+  public playAttackVfx(
+    kind: VfxKind,
+    fromX: number,
+    fromZ: number,
+    toX: number,
+    toZ: number,
+    colorHex: number
+  ): void {
+    const fromWp = this.gridToWorld(fromX, fromZ);
+    const fromY = (this.tileTopY.get(`${fromX},${fromZ}`) ?? 0.5) + 0.85;
+    const toWp = this.gridToWorld(toX, toZ);
+    const toY = (this.tileTopY.get(`${toX},${toZ}`) ?? 0.5) + 0.85;
+
+    if (kind === 'arrow') {
+      const arrow = new THREE.Mesh(
+        new THREE.ConeGeometry(0.1, 0.65, 6),
+        new THREE.MeshBasicMaterial({ color: colorHex })
+      );
+      arrow.position.set(fromWp.x, fromY, fromWp.z);
+      const dir = new THREE.Vector3(toWp.x - fromWp.x, toY - fromY, toWp.z - fromWp.z);
+      if (dir.lengthSq() > 0.001) {
+        arrow.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir.clone().normalize());
+      }
+      this.fxGroup.add(arrow);
+      this.vfxList.push({
+        obj: arrow,
+        age: 0,
+        duration: 0.22,
+        onUpdate: (p) => {
+          arrow.position.lerpVectors(
+            new THREE.Vector3(fromWp.x, fromY, fromWp.z),
+            new THREE.Vector3(toWp.x, toY, toWp.z),
+            p
+          );
+          arrow.position.y += Math.sin(p * Math.PI) * 0.75;
+        },
+      });
+      return;
+    }
+
+    if (kind === 'slash' || kind === 'heavy_slash') {
+      const arc = new THREE.Mesh(
+        new THREE.RingGeometry(0.45, kind === 'heavy_slash' ? 0.95 : 0.78, 16, 1, 0, Math.PI * 1.15),
+        new THREE.MeshBasicMaterial({
+          color: colorHex,
+          side: THREE.DoubleSide,
+          transparent: true,
+          opacity: 0.95,
+          depthWrite: false,
+        })
+      );
+      arc.position.set(toWp.x, toY + 0.1, toWp.z);
+      arc.rotation.x = -Math.PI / 3;
+      this.fxGroup.add(arc);
+      this.vfxList.push({
+        obj: arc,
+        age: 0,
+        duration: 0.24,
+        onUpdate: (p) => {
+          arc.rotation.z = -1.2 + p * 3.2;
+          const s = 0.8 + p * 0.55;
+          arc.scale.set(s, s, s);
+          (arc.material as THREE.MeshBasicMaterial).opacity = Math.max(0, 1 - p);
+        },
+      });
+      return;
+    }
+
+    if (kind === 'fire') {
+      const sphere = new THREE.Mesh(
+        new THREE.SphereGeometry(0.45, 10, 8),
+        new THREE.MeshBasicMaterial({
+          color: 0xf97316,
+          transparent: true,
+          opacity: 0.9,
+          depthWrite: false,
+        })
+      );
+      sphere.position.set(toWp.x, toY, toWp.z);
+      this.fxGroup.add(sphere);
+      this.vfxList.push({
+        obj: sphere,
+        age: 0,
+        duration: 0.32,
+        onUpdate: (p) => {
+          const s = 0.6 + p * 2.1;
+          sphere.scale.set(s, s, s);
+          (sphere.material as THREE.MeshBasicMaterial).opacity = Math.max(0, 1 - p);
+        },
+      });
+      return;
+    }
+
+    if (kind === 'heal' || kind === 'buff') {
+      const pillar = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.45, 0.55, 2.4, 16, 1, true),
+        new THREE.MeshBasicMaterial({
+          color: kind === 'heal' ? 0x4ade80 : 0x38bdf8,
+          side: THREE.DoubleSide,
+          transparent: true,
+          opacity: 0.75,
+          depthWrite: false,
+        })
+      );
+      pillar.position.set(toWp.x, toY + 0.4, toWp.z);
+      this.fxGroup.add(pillar);
+      this.vfxList.push({
+        obj: pillar,
+        age: 0,
+        duration: 0.38,
+        onUpdate: (p) => {
+          pillar.rotation.y = p * Math.PI * 2;
+          pillar.scale.set(1 - p * 0.35, 0.7 + p * 0.6, 1 - p * 0.35);
+          (pillar.material as THREE.MeshBasicMaterial).opacity = Math.max(0, 0.8 * (1 - p));
+        },
+      });
+      return;
+    }
+
+    // magic or summon
+    const group = new THREE.Group();
+    group.position.set(toWp.x, toY - 0.6, toWp.z);
+    const beamRadius = kind === 'summon' ? 1.15 : 0.6;
+    const beam = new THREE.Mesh(
+      new THREE.CylinderGeometry(beamRadius * 0.5, beamRadius, 4.5, 16, 1, true),
+      new THREE.MeshBasicMaterial({
+        color: colorHex,
+        side: THREE.DoubleSide,
+        transparent: true,
+        opacity: 0.8,
+        depthWrite: false,
+      })
+    );
+    beam.position.y = 2.0;
+    const ring = new THREE.Mesh(
+      new THREE.RingGeometry(beamRadius * 0.7, beamRadius * 1.15, 24),
+      new THREE.MeshBasicMaterial({
+        color: 0xfef08a,
+        side: THREE.DoubleSide,
+        transparent: true,
+        opacity: 0.9,
+        depthWrite: false,
+      })
+    );
+    ring.rotation.x = -Math.PI / 2;
+    group.add(beam, ring);
+    this.fxGroup.add(group);
+    this.vfxList.push({
+      obj: group,
+      age: 0,
+      duration: kind === 'summon' ? 0.45 : 0.32,
+      onUpdate: (p) => {
+        ring.rotation.z = p * Math.PI * 3;
+        const s = 0.7 + p * 0.65;
+        group.scale.set(s, 1, s);
+        (beam.material as THREE.MeshBasicMaterial).opacity = Math.max(0, 0.85 * (1 - p));
+        (ring.material as THREE.MeshBasicMaterial).opacity = Math.max(0, 1 - p);
+      },
+    });
+  }
+
+  public playHitImpact(unitId: string, heavy = false): void {
+    const rig = this.unitRigs.get(unitId);
+    const unit = this.unitStates.get(unitId);
+    const coord = this.unitCoords.get(unitId);
+    if (rig && unit) {
+      setUnitSpritePose(rig, unit, 'hurt', 0.28);
+      triggerUnitHitFlash(rig, 0.24);
+    }
+    this.shakeTimer = heavy ? 0.24 : 0.14;
+    this.shakeIntensity = heavy ? 0.22 : 0.11;
+
+    if (coord) {
+      const wp = this.gridToWorld(coord.x, coord.z);
+      const topY = (this.tileTopY.get(`${coord.x},${coord.z}`) ?? 0.5) + 0.8;
+      const spark = new THREE.Mesh(
+        new THREE.OctahedronGeometry(heavy ? 0.45 : 0.3, 0),
+        new THREE.MeshBasicMaterial({
+          color: heavy ? 0xfef08a : 0xffffff,
+          transparent: true,
+          opacity: 0.95,
+          depthWrite: false,
+        })
+      );
+      spark.position.set(wp.x, topY, wp.z);
+      this.fxGroup.add(spark);
+      this.vfxList.push({
+        obj: spark,
+        age: 0,
+        duration: 0.18,
+        onUpdate: (p) => {
+          const s = 0.6 + p * 1.4;
+          spark.scale.set(s, s, s);
+          spark.rotation.y += 0.25;
+          (spark.material as THREE.MeshBasicMaterial).opacity = Math.max(0, 1 - p);
+        },
+      });
+    }
+  }
+
+  public spawnFloatingText(gx: number, gz: number, text: string, color = '#ffffff'): void {
+    const canvas = document.createElement('canvas');
+    canvas.width = 256;
+    canvas.height = 64;
+    const ctx = canvas.getContext('2d')!;
+    ctx.font = 'bold 30px "Microsoft JhengHei", sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.lineWidth = 5;
+    ctx.strokeStyle = 'rgba(15, 23, 42, 0.95)';
+    ctx.strokeText(text, 128, 32);
+    ctx.fillStyle = color;
+    ctx.fillText(text, 128, 32);
+
+    const tex = new THREE.CanvasTexture(canvas);
+    const mat = new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false });
+    const sprite = new THREE.Sprite(mat);
+    const wp = this.gridToWorld(gx, gz);
+    const topY = this.tileTopY.get(`${gx},${gz}`) ?? 0.5;
+    const startY = topY + 2.0;
+    sprite.position.set(wp.x, startY, wp.z);
+    sprite.scale.set(2.2, 0.55, 1);
+
+    this.fxGroup.add(sprite);
+    this.floatingTexts.push({ sprite, startY, age: 0, duration: 1.15 });
+  }
+
+  public spawnMasteryBurst(gx: number, gz: number): void {
+    const count = 28;
+    const positions = new Float32Array(count * 3);
+    const velocities = new Float32Array(count * 3);
+    const wp = this.gridToWorld(gx, gz);
+    const topY = this.tileTopY.get(`${gx},${gz}`) ?? 0.5;
+
+    for (let i = 0; i < count; i++) {
+      positions[i * 3] = wp.x;
+      positions[i * 3 + 1] = topY + 0.9;
+      positions[i * 3 + 2] = wp.z;
+
+      const angle = (i / count) * Math.PI * 2;
+      const speed = 1.2 + Math.random() * 1.6;
+      velocities[i * 3] = Math.cos(angle) * speed;
+      velocities[i * 3 + 1] = 1.8 + Math.random() * 2.0;
+      velocities[i * 3 + 2] = Math.sin(angle) * speed;
+    }
+
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+    const mat = new THREE.PointsMaterial({
+      color: 0xfde047,
+      size: 0.22,
+      transparent: true,
+      opacity: 1,
+      depthWrite: false,
+    });
+    const points = new THREE.Points(geo, mat);
+    this.fxGroup.add(points);
+    this.bursts.push({ points, velocities, age: 0, duration: 0.95 });
+  }
+
+  private animate = (): void => {
+    this.rafId = requestAnimationFrame(this.animate);
+    const now = performance.now();
+    const dt = Math.min(0.05, (now - this.lastTime) / 1000);
+    this.lastTime = now;
+    const t = now * 0.001;
+
+    // Camera 300ms easeOutCubic rotation + micro-shake
+    if (this.yawAnimProgress < 1) {
+      this.yawAnimProgress = Math.min(1, this.yawAnimProgress + dt / 0.3);
+      const eased = easeOutCubic(this.yawAnimProgress);
+      this.currentYaw = this.animStartYaw + (this.animTargetYaw - this.animStartYaw) * eased;
+      this.updateCameraTransform();
+    } else if (this.shakeTimer > 0) {
+      this.shakeTimer = Math.max(0, this.shakeTimer - dt);
+      this.updateCameraTransform();
+      if (this.shakeTimer > 0) {
+        this.camera.position.x += (Math.random() - 0.5) * this.shakeIntensity;
+        this.camera.position.y += (Math.random() - 0.5) * this.shakeIntensity;
+      }
+    }
+
+    // Smooth unit movement + flying hover + 2-frame pixel idle + hit flash
+    for (const [id, rig] of this.unitRigs.entries()) {
+      let isMoving = false;
+      const coord = this.unitCoords.get(id);
+      if (coord) {
+        const wp = this.gridToWorld(coord.x, coord.z);
+        const topY = this.tileTopY.get(`${coord.x},${coord.z}`) ?? 0.5;
+        const dist = Math.hypot(wp.x - rig.root.position.x, wp.z - rig.root.position.z);
+        isMoving = dist > 0.08;
+        rig.root.position.x = THREE.MathUtils.lerp(rig.root.position.x, wp.x, Math.min(1, dt * 12));
+        rig.root.position.y = THREE.MathUtils.lerp(rig.root.position.y, topY, Math.min(1, dt * 12));
+        rig.root.position.z = THREE.MathUtils.lerp(rig.root.position.z, wp.z, Math.min(1, dt * 12));
+      }
+
+      if (rig.isFlying) {
+        rig.bodyGroup.position.y = 0.55 + Math.sin(t * 3.2 + rig.root.position.x) * 0.1;
+      } else {
+        rig.bodyGroup.position.y = isMoving ? Math.abs(Math.sin(t * 14)) * 0.08 : 0;
+      }
+
+      if (rig.flashTimer > 0) {
+        rig.flashTimer = Math.max(0, rig.flashTimer - dt);
+        rig.sprite.position.x = (Math.random() - 0.5) * 0.12;
+        if (rig.flashTimer <= 0) {
+          const stUnit = this.unitStates.get(id);
+          if (stUnit) {
+            applyUnitStatusTint(rig, stUnit);
+          } else {
+            rig.spriteMaterial.color.setHex(0xffffff);
+            rig.spriteMaterial.opacity = 1;
+          }
+          rig.sprite.position.x = 0;
+        }
+      }
+
+      const unit = this.unitStates.get(id);
+      if (unit) {
+        if (rig.poseTimer > 0) {
+          rig.poseTimer = Math.max(0, rig.poseTimer - dt);
+        } else if (isMoving) {
+          const walkPose = Math.floor((t + rig.idlePhase) * 7) % 2 === 0 ? 'walk1' : 'walk2';
+          if (rig.pose !== walkPose) {
+            setUnitSpritePose(rig, unit, walkPose, 0);
+          }
+        } else {
+          const idlePose = Math.floor((t + rig.idlePhase) * 2.2) % 2 === 0 ? 'idle1' : 'idle2';
+          if (rig.pose !== idlePose) {
+            setUnitSpritePose(rig, unit, idlePose, 0);
+          }
+        }
+      }
+    }
+
+    // VFX list
+    for (let i = this.vfxList.length - 1; i >= 0; i--) {
+      const v = this.vfxList[i];
+      v.age += dt;
+      const p = Math.min(1, v.age / v.duration);
+      v.onUpdate(p, dt);
+      if (p >= 1) {
+        this.fxGroup.remove(v.obj);
+        this.vfxList.splice(i, 1);
+      }
+    }
+
+    // Lunge animations
+    for (let i = this.lunges.length - 1; i >= 0; i--) {
+      const l = this.lunges[i];
+      l.age += dt;
+      const p = Math.min(1, l.age / l.duration);
+      const rig = this.unitRigs.get(l.unitId);
+      if (rig) {
+        const offset = Math.sin(p * Math.PI);
+        rig.root.position.x += l.dx * offset * 0.35;
+        rig.root.position.z += l.dz * offset * 0.35;
+      }
+      if (p >= 1) this.lunges.splice(i, 1);
+    }
+
+    // Floating texts
+    for (let i = this.floatingTexts.length - 1; i >= 0; i--) {
+      const ft = this.floatingTexts[i];
+      ft.age += dt;
+      const p = ft.age / ft.duration;
+      ft.sprite.position.y = ft.startY + p * 0.9;
+      (ft.sprite.material as THREE.SpriteMaterial).opacity = Math.max(0, 1 - Math.pow(p, 2));
+      if (p >= 1) {
+        this.fxGroup.remove(ft.sprite);
+        this.floatingTexts.splice(i, 1);
+      }
+    }
+
+    // Mastery particle bursts
+    for (let i = this.bursts.length - 1; i >= 0; i--) {
+      const b = this.bursts[i];
+      b.age += dt;
+      const p = b.age / b.duration;
+      const posAttr = b.points.geometry.getAttribute('position') as THREE.BufferAttribute;
+      const arr = posAttr.array as Float32Array;
+      for (let k = 0; k < arr.length / 3; k++) {
+        arr[k * 3] += b.velocities[k * 3] * dt;
+        arr[k * 3 + 1] += b.velocities[k * 3 + 1] * dt;
+        arr[k * 3 + 2] += b.velocities[k * 3 + 2] * dt;
+        b.velocities[k * 3 + 1] -= 3.5 * dt;
+      }
+      posAttr.needsUpdate = true;
+      (b.points.material as THREE.PointsMaterial).opacity = Math.max(0, 1 - p);
+      if (p >= 1) {
+        this.fxGroup.remove(b.points);
+        this.bursts.splice(i, 1);
+      }
+    }
+
+    // Ambient scenery sway, wildlife & weather
+    for (const sp of this.swayProps) {
+      sp.sprite.position.x = sp.baseX + Math.sin(t * 1.8 + sp.phase) * 0.035;
+    }
+
+    for (const bird of this.birds) {
+      bird.angle += bird.speed * dt;
+      bird.sprite.position.set(
+        bird.centerX + Math.cos(bird.angle) * bird.radius,
+        bird.baseY + Math.sin(t * 2.2 + bird.phase) * 0.25,
+        bird.centerZ + Math.sin(bird.angle) * bird.radius
+      );
+      const frame = Math.floor((t + bird.phase) * 5) % 2;
+      if (bird.sprite.material.map !== bird.textures[frame]) {
+        bird.sprite.material.map = bird.textures[frame];
+        bird.sprite.material.needsUpdate = true;
+      }
+    }
+
+    for (const bf of this.butterflies) {
+      bf.sprite.position.set(
+        bf.baseX + Math.sin(t * 1.4 + bf.phase) * 0.65,
+        bf.baseY + Math.sin(t * 2.8 + bf.phase) * 0.35,
+        bf.baseZ + Math.cos(t * 1.1 + bf.phase) * 0.65
+      );
+      const frame = Math.floor((t + bf.phase) * 7) % 2;
+      if (bf.sprite.material.map !== bf.textures[frame]) {
+        bf.sprite.material.map = bf.textures[frame];
+        bf.sprite.material.needsUpdate = true;
+      }
+    }
+
+    for (const cr of this.critters) {
+      const cycle = (t + cr.phase) % 2.6;
+      const isHopping = cycle < 0.45;
+      const hopArc = isHopping ? Math.sin((cycle / 0.45) * Math.PI) * 0.38 : 0;
+      cr.sprite.position.y = cr.baseY + hopArc;
+      const frame = isHopping ? 1 : 0;
+      if (cr.sprite.material.map !== cr.textures[frame]) {
+        cr.sprite.material.map = cr.textures[frame];
+        cr.sprite.material.needsUpdate = true;
+      }
+    }
+
+    if (this.fireflyPoints && this.fireflyBaseY) {
+      const posAttr = this.fireflyPoints.geometry.getAttribute('position') as THREE.BufferAttribute;
+      const arr = posAttr.array as Float32Array;
+      for (let i = 0; i < this.fireflyBaseY.length; i++) {
+        arr[i * 3 + 1] = this.fireflyBaseY[i] + Math.sin(t * 2.0 + i * 1.3) * 0.28;
+      }
+      posAttr.needsUpdate = true;
+    }
+
+    if (this.rainPoints) {
+      const posAttr = this.rainPoints.geometry.getAttribute('position') as THREE.BufferAttribute;
+      const arr = posAttr.array as Float32Array;
+      for (let i = 0; i < arr.length / 3; i++) {
+        arr[i * 3] -= 2.2 * dt;
+        arr[i * 3 + 1] -= 11.5 * dt;
+        if (arr[i * 3 + 1] < 0) {
+          arr[i * 3] = (Math.random() - 0.5) * 24;
+          arr[i * 3 + 1] = 14;
+        }
+      }
+      posAttr.needsUpdate = true;
+    }
+
+    this.renderer.render(this.scene, this.camera);
+  };
+
+  public dispose(): void {
+    cancelAnimationFrame(this.rafId);
+    const dom = this.renderer.domElement;
+    dom.removeEventListener('pointermove', this.handlePointerMove);
+    dom.removeEventListener('click', this.handleClick);
+    dom.removeEventListener('wheel', this.handleWheel);
+    window.removeEventListener('resize', this.handleResize);
+    this.renderer.dispose();
+  }
+}
