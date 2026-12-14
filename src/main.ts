@@ -22,11 +22,16 @@ import {
   loadStageIntoState,
   moveUnitInPrep,
   previewAction,
+  recruitHeroFromTavern,
   saveGame,
   saveToSlot,
+  setUnitPassive,
+  setUnitReaction,
+  setUnitSubJob,
   startBattle,
   startNewGame,
   switchUnitJob,
+  undoLastMove,
   unequipArmor,
   unequipWeapon,
 } from './core/combat';
@@ -34,7 +39,7 @@ import { getReachableTiles, getTargetableTiles, getTile, getUnitAt } from './cor
 import { ITEMS, SKILLS, STAGES, WEAPONS, WORLD_MAP_NODES } from './data/gameData';
 import { TacticalScene, VfxKind } from './render/scene';
 import { AvailableSkillEntry, HudMode, TacticalHud } from './ui/hud';
-import type { BattleState, Facing, GameEvent, ShopEntry, SkillDef, TileData, UnitState } from './types/game';
+import type { BattleState, DialogueLine, Facing, GameEvent, JobId, ShopEntry, SkillDef, TileData, UnitState } from './types/game';
 
 const appEl = document.getElementById('app')!;
 appEl.innerHTML = `<div id="canvas-container"></div><div id="hud-root"></div>`;
@@ -54,13 +59,16 @@ let selectedItemId: string | null = null;
 let hoveredTile: TileData | null = null;
 let hoveredUnit: UnitState | null = null;
 let animBusy = false;
+let battleSpeed: 1 | 2 = 1;
+let midBattleDialogueLines: DialogueLine[] | null = null;
+let midBattleDialogueIndex = 0;
 
 const scene = new TacticalScene(canvasContainer);
 scene.loadMap(state.map);
 scene.syncUnits(state.units, state.activeUnitId);
 
 function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms));
+  return new Promise((resolve) => setTimeout(resolve, Math.round(ms / battleSpeed)));
 }
 
 function getActiveUnit(): UnitState | null {
@@ -94,7 +102,10 @@ function playEvents(events: GameEvent[]): void {
       }
     }
     if (ev.type === 'phase_change') {
-      if (state.phase === 'victory') {
+      if (ev.text === 'MID_BATTLE_DIALOGUE' && state.map.midBattleDialogue) {
+        midBattleDialogueLines = state.map.midBattleDialogue.lines;
+        midBattleDialogueIndex = 0;
+      } else if (state.phase === 'victory') {
         sfx.playVictory();
         saveGame(state);
       } else if (state.phase === 'defeat') {
@@ -316,11 +327,14 @@ function renderAll(): void {
     hasNextStage: state.stageIndex + 1 < STAGES.length,
     isMuted: sfx.isMuted(),
     saveSlots: listSaveSlots(),
+    battleSpeed,
+    midBattleDialogueLines,
+    midBattleDialogueIndex,
   });
 }
 
 async function checkAndRunAITurn(): Promise<void> {
-  if (state.phase !== 'battle' || animBusy) return;
+  if (state.phase !== 'battle' || animBusy || midBattleDialogueLines) return;
   const active = getActiveUnit();
   if (!active) return;
 
@@ -598,6 +612,75 @@ const hud = new TacticalHud(hudRoot, {
     saveGame(state);
     renderAll();
   },
+  onZoomIn: () => {
+    sfx.playUiClick();
+    scene.zoomIn();
+  },
+  onZoomOut: () => {
+    sfx.playUiClick();
+    scene.zoomOut();
+  },
+  onToggleSpeed: () => {
+    sfx.playUiClick();
+    battleSpeed = battleSpeed === 1 ? 2 : 1;
+    renderAll();
+  },
+  onUndoMove: () => {
+    if (animBusy) return;
+    const active = getActiveUnit();
+    if (!active || active.team !== 'player') return;
+    if (undoLastMove(state, active.id)) {
+      sfx.playMove();
+      battleMode = 'idle';
+      renderAll();
+    }
+  },
+  onSetSubJob: (unitId: string, jobId: JobId | undefined) => {
+    sfx.playUiClick();
+    setUnitSubJob(state, unitId, jobId);
+    saveGame(state);
+    renderAll();
+  },
+  onSetReaction: (unitId: string, skillId: string | undefined) => {
+    sfx.playUiClick();
+    setUnitReaction(state, unitId, skillId);
+    saveGame(state);
+    renderAll();
+  },
+  onSetPassive: (unitId: string, skillId: string | undefined) => {
+    sfx.playUiClick();
+    setUnitPassive(state, unitId, skillId);
+    saveGame(state);
+    renderAll();
+  },
+  onRecruitHero: (recruitId: string) => {
+    const res = recruitHeroFromTavern(state, recruitId);
+    if (res.ok) {
+      sfx.playMastery();
+      saveGame(state);
+    } else {
+      sfx.playUiClick();
+    }
+    renderAll();
+  },
+  onMidDialogueNext: () => {
+    sfx.playUiClick();
+    if (midBattleDialogueLines && midBattleDialogueIndex + 1 < midBattleDialogueLines.length) {
+      midBattleDialogueIndex += 1;
+    } else {
+      midBattleDialogueLines = null;
+      midBattleDialogueIndex = 0;
+      void checkAndRunAITurn();
+    }
+    renderAll();
+  },
+  onMidDialogueSkip: () => {
+    sfx.playUiClick();
+    midBattleDialogueLines = null;
+    midBattleDialogueIndex = 0;
+    void checkAndRunAITurn();
+    renderAll();
+  },
 });
 
 scene.onPrepUnitDrop = (fromX, fromZ, toX, toZ) => {
@@ -714,7 +797,11 @@ scene.onTileClick = async (x, z) => {
 
   if (battleMode === 'item' && selectedItemId && !active.hasActed) {
     const itm = ITEMS[selectedItemId];
-    const target = getUnitAt(state.units, x, z);
+    const target =
+      itm?.effectType === 'revive'
+        ? state.units.find((u) => u.x === x && u.z === z && !u.alive && (u.koCountdown ?? 0) > 0) ??
+          getUnitAt(state.units, x, z)
+        : getUnitAt(state.units, x, z);
     if (!itm || !target) return;
     const valid = getTargetableTiles(state.map, active.x, active.z, 0, itm.range, 3, false).some(
       (t) => t.x === x && t.z === z

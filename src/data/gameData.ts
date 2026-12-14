@@ -4,9 +4,12 @@ import type {
   JobDef,
   JobId,
   MapData,
+  PassiveSkillDef,
   RaceDef,
   RaceId,
   RaceJobNode,
+  ReactionSkillDef,
+  RecruitDef,
   ShopEntry,
   SkillDef,
   StatusDef,
@@ -692,7 +695,7 @@ export const SKILLS: Record<string, SkillDef> = {
   skl_cross_slash: {
     id: 'skl_cross_slash',
     name: '十字斬',
-    description: '對單體敵人造成 1.35 倍物理斬擊傷害。',
+    description: '對單體敵人造成 1.35 倍物理斬擊傷害（附帶擊退撞牆）。',
     mpCost: 8,
     power: 1.35,
     damageType: 'physical',
@@ -703,6 +706,7 @@ export const SKILLS: Record<string, SkillDef> = {
     aoeRadius: 0,
     heightRangeBonus: false,
     masteryBaseCasts: 3,
+    knockback: true,
   },
   skl_fireball: {
     id: 'skl_fireball',
@@ -1070,7 +1074,7 @@ export const SKILLS: Record<string, SkillDef> = {
   skl_astral_starfall: {
     id: 'skl_astral_starfall',
     name: '星辰墜落',
-    description: '【星賢】召喚星雨轟擊廣大區域，威力極強。',
+    description: '【星賢】召喚雷霆星雨轟擊廣大區域（水中導電）。',
     mpCost: 22,
     power: 1.8,
     damageType: 'magical',
@@ -1081,11 +1085,12 @@ export const SKILLS: Record<string, SkillDef> = {
     aoeRadius: 1,
     heightRangeBonus: true,
     masteryBaseCasts: 3,
+    element: 'lightning',
   },
   skl_berserk_cleave: {
     id: 'skl_berserk_cleave',
     name: '狂怒碎甲劈',
-    description: '【狂戰】不顧一切的毀滅重擊，附加流血。',
+    description: '【狂戰】不顧一切的毀滅重擊，附加流血與擊退。',
     mpCost: 12,
     power: 1.75,
     damageType: 'physical',
@@ -1098,11 +1103,12 @@ export const SKILLS: Record<string, SkillDef> = {
     masteryBaseCasts: 3,
     statusEffect: 'bleed',
     statusChance: 0.85,
+    knockback: true,
   },
   skl_dragon_dive: {
     id: 'skl_dragon_dive',
     name: '龍炎俯衝',
-    description: '【龍騎】從高空突襲範圍敵軍並噴吐龍炎。',
+    description: '【龍騎】從高空突襲範圍敵軍並噴吐龍炎（附帶擊退）。',
     mpCost: 15,
     power: 1.65,
     damageType: 'physical',
@@ -1113,6 +1119,7 @@ export const SKILLS: Record<string, SkillDef> = {
     aoeRadius: 1,
     heightRangeBonus: true,
     masteryBaseCasts: 3,
+    knockback: true,
   },
   skl_sky_talon: {
     id: 'skl_sky_talon',
@@ -1134,7 +1141,7 @@ export const SKILLS: Record<string, SkillDef> = {
   skl_aether_snipe: {
     id: 'skl_aether_snipe',
     name: '星能貫穿砲',
-    description: '【砲手】發射遠程星能光束，附帶緩速 (Slow)。',
+    description: '【砲手】發射遠程星能雷射光束，附帶緩速與水中導電。',
     mpCost: 14,
     power: 1.55,
     damageType: 'magical',
@@ -1147,6 +1154,7 @@ export const SKILLS: Record<string, SkillDef> = {
     masteryBaseCasts: 3,
     statusEffect: 'slow',
     statusChance: 0.85,
+    element: 'lightning',
   },
   skl_runic_aegis: {
     id: 'skl_runic_aegis',
@@ -1168,7 +1176,7 @@ export const SKILLS: Record<string, SkillDef> = {
   skl_chrono_overdrive: {
     id: 'skl_chrono_overdrive',
     name: '時空超頻衝擊',
-    description: '【時核】扭曲戰場時間，對敵軍造成範圍傷害並緩速。',
+    description: '【時核】釋放雷電時空衝擊，造成範圍傷害並緩速（水中導電）。',
     mpCost: 20,
     power: 1.7,
     damageType: 'magical',
@@ -1181,11 +1189,28 @@ export const SKILLS: Record<string, SkillDef> = {
     masteryBaseCasts: 3,
     statusEffect: 'slow',
     statusChance: 0.9,
+    element: 'lightning',
+  },
+  skl_revive: {
+    id: 'skl_revive',
+    name: '復甦之光',
+    description: '喚醒倒數中的戰鬥不能友軍，恢復 50% 最大 HP。',
+    mpCost: 16,
+    power: 0.5,
+    damageType: 'heal',
+    targetType: 'ally',
+    rangeMin: 1,
+    rangeMax: 3,
+    vRange: 3,
+    aoeRadius: 0,
+    heightRangeBonus: false,
+    masteryBaseCasts: 3,
+    revivesKo: true,
   },
   skl_astral_ramuh: {
     id: 'skl_astral_ramuh',
     name: '星靈裁決',
-    description: '召喚雷霆星靈，對大範圍敵軍造成毀滅性魔法傷害。',
+    description: '召喚雷霆星靈，對大範圍敵軍降下雷電裁決（水中導電連鎖）。',
     mpCost: 22,
     power: 1.65,
     damageType: 'magical',
@@ -1196,13 +1221,14 @@ export const SKILLS: Record<string, SkillDef> = {
     aoeRadius: 1,
     heightRangeBonus: true,
     masteryBaseCasts: 3,
+    element: 'lightning',
   },
 
   // 武器 × 職業 解鎖專屬技能 (Weapon-Skill Mastery System)
   skl_armor_break: {
     id: 'skl_armor_break',
     name: '破甲重斬',
-    description: '【劍技】全力劈砍目標並附加流血效果。',
+    description: '【劍技】全力劈砍目標並附加流血效果（附帶擊退撞牆）。',
     mpCost: 10,
     power: 1.55,
     damageType: 'physical',
@@ -1214,6 +1240,7 @@ export const SKILLS: Record<string, SkillDef> = {
     heightRangeBonus: false,
     masteryBaseCasts: 3,
     statusEffect: 'bleed',
+    knockback: true,
   },
   skl_shadow_flurry: {
     id: 'skl_shadow_flurry',
@@ -1858,7 +1885,97 @@ export const ITEMS: Record<string, ItemDef> = {
     power: 30,
     range: 2,
   },
+  itm_phoenix_down: {
+    id: 'itm_phoenix_down',
+    name: '鳳凰之羽',
+    description: '復活倒數中的戰鬥不能友軍，並恢復 40% 最大 HP。',
+    effectType: 'revive',
+    power: 40,
+    range: 2,
+  },
 };
+
+export const REACTION_SKILLS: Record<string, ReactionSkillDef> = {
+  rx_counter: {
+    id: 'rx_counter',
+    name: '受傷反擊',
+    description: '受到近距離攻擊後若仍存活，立即對攻擊者發動 65% 威力的反擊。',
+  },
+  rx_auto_potion: {
+    id: 'rx_auto_potion',
+    name: '自動喝水',
+    description: '受到傷害後若 HP 低於 50%，自動消耗背包藥水（或修復核心）恢復 HP。',
+  },
+  rx_mp_shield: {
+    id: 'rx_mp_shield',
+    name: '魔力護盾',
+    description: '受到傷害時以 MP 吸收 35% 傷害（每點 MP 抵銷 2 點傷害）。',
+  },
+  rx_astral_pulse: {
+    id: 'rx_astral_pulse',
+    name: '星紋回震',
+    description: '受到攻擊後釋放星紋衝擊波，對周圍 1 格敵人造成 18 點固定反震傷害。',
+  },
+};
+
+export const PASSIVE_SKILLS: Record<string, PassiveSkillDef> = {
+  pas_move_plus: {
+    id: 'pas_move_plus',
+    name: '疾行步法',
+    description: '移動力 (Move) 永久 +1。',
+  },
+  pas_atk_up: {
+    id: 'pas_atk_up',
+    name: '武勇鍛鍊',
+    description: '物理攻擊力 (ATK) 提升 15%。',
+  },
+  pas_mp_saver: {
+    id: 'pas_mp_saver',
+    name: '魔導節能',
+    description: '所有技能 MP 消耗降低 25%。',
+  },
+  pas_exp_up: {
+    id: 'pas_exp_up',
+    name: '博學悟道',
+    description: '戰鬥中獲得的經驗值 (EXP) 提升 30%。',
+  },
+};
+
+export const TAVERN_RECRUITS: RecruitDef[] = [
+  {
+    id: 'rec_knight_aria',
+    name: '艾莉亞',
+    race: 'human',
+    startingJob: 'knight',
+    cost: 160,
+    bio: '前王國聖殿見習騎士，擅長鐵壁防禦與戰線推進。',
+  },
+  {
+    id: 'rec_wind_lyra',
+    name: '萊拉',
+    race: 'elf',
+    startingJob: 'wind_dancer',
+    cost: 190,
+    bio: '自由飛翔於高空的精靈劍舞者，機動性無人能敵。',
+  },
+  {
+    id: 'rec_berserk_garok',
+    name: '加洛克',
+    race: 'beastfolk',
+    subRace: 'dragonkin',
+    startingJob: 'berserker',
+    cost: 185,
+    bio: '龍裔狂戰士，揮舞重武器粉碎一切敵軍防線。',
+  },
+  {
+    id: 'rec_gunner_unit9',
+    name: '九號機・蒼穹',
+    race: 'automaton',
+    startingJob: 'aether_gunner',
+    cost: 210,
+    bio: '搭載遠程星能砲的自律哨兵，免疫多種異常狀態。',
+  },
+];
 
 function makeGrid(width: number, depth: number, fn: (x: number, z: number) => Partial<TileData>): TileData[] {
   const tiles: TileData[] = [];
@@ -2122,6 +2239,16 @@ export const STAGES: MapData[] = [
         text: '星晶核心重新穩定了！我們的旅程才正要開始……',
       },
     ],
+    midBattleDialogue: {
+      triggerHpPct: 0.5,
+      lines: [
+        {
+          speaker: '執政官・瓦爾德（機晶族・召喚師）',
+          race: 'automaton',
+          text: '能源核心進入超頻……你們竟能將我逼至如此地步，那就見識星骸真正的憤怒吧！',
+        },
+      ],
+    },
     rewardWeapons: ['wpn_shadow_dagger'],
     rewardItems: {
       itm_hp_potion: 3,
@@ -2394,6 +2521,16 @@ export const STAGES: MapData[] = [
         text: '聖城外牆已被攻破！艾爾多利亞的新篇章即將揭曉。',
       },
     ],
+    midBattleDialogue: {
+      triggerHpPct: 0.5,
+      lines: [
+        {
+          speaker: '聖城指揮官・亞瑟',
+          race: 'human',
+          text: '聖殿騎士團，重整陣型！只要我還站著，絕不退後一步！',
+        },
+      ],
+    },
     rewardWeapons: ['wpn_wind_bow'],
     rewardItems: {
       itm_hp_potion: 3,
@@ -2401,6 +2538,222 @@ export const STAGES: MapData[] = [
       itm_repair_core: 3,
     },
     goldReward: 400,
+  },
+  {
+    id: 'stage_06_cathedral',
+    name: '第三章：蒼白大聖堂',
+    subtitle: '揭開星紋教廷的禁忌真相',
+    width: 11,
+    depth: 11,
+    statScale: { hp: 0.96, atk: 0.96, def: 0.96 },
+    tiles: makeGrid(11, 11, (x, z) => {
+      if (z <= 2 && x >= 3 && x <= 7) return { height: 4, terrain: 'crystal' };
+      if ((x === 3 || x === 7) && z >= 4 && z <= 6) {
+        return { height: 3, terrain: 'stone' };
+      }
+      if ((x === 1 || x === 9) && z >= 3 && z <= 7) {
+        return { height: 1, terrain: 'water', moveCost: 2 };
+      }
+      return { height: 2, terrain: 'stone' };
+    }),
+    deploymentTiles: [
+      { x: 3, z: 9 },
+      { x: 4, z: 9 },
+      { x: 6, z: 9 },
+      { x: 7, z: 9 },
+    ],
+    enemies: [
+      {
+        id: 'enm_6_archbishop',
+        name: '大主教・塞勒斯',
+        race: 'human',
+        job: 'tactician',
+        x: 5,
+        z: 1,
+        facing: 2,
+        weaponId: 'wpn_astral_orb',
+        armorId: 'arm_astral_mantle',
+        extraSkills: ['skl_tactician_order', 'skl_astral_ramuh'],
+        enemyVisual: 'cult_mage',
+        expReward: 210,
+        goldReward: 160,
+        dropItems: [{ itemId: 'itm_phoenix_down', qty: 1 }],
+        dropArmorId: 'arm_astral_mantle',
+      },
+      {
+        id: 'enm_6_templar',
+        name: '聖堂龍騎兵',
+        race: 'beastfolk',
+        subRace: 'dragonkin',
+        job: 'dragon_lancer',
+        x: 3,
+        z: 4,
+        facing: 2,
+        weaponId: 'wpn_sunfire_sword',
+        armorId: 'arm_dragon_scale',
+        extraSkills: ['skl_dragon_dive'],
+        enemyVisual: 'imperial_knight',
+        expReward: 160,
+        goldReward: 110,
+        dropArmorId: 'arm_dragon_scale',
+      },
+      {
+        id: 'enm_6_wind',
+        name: '聖堂風舞者',
+        race: 'elf',
+        job: 'wind_dancer',
+        x: 7,
+        z: 4,
+        facing: 2,
+        weaponId: 'wpn_shadow_dagger',
+        armorId: 'arm_shadow_cloak',
+        extraSkills: ['skl_gale_waltz'],
+        enemyVisual: 'void_illusionist',
+        expReward: 155,
+        goldReward: 105,
+        dropArmorId: 'arm_shadow_cloak',
+      },
+    ],
+    introDialogue: [
+      {
+        speaker: '大主教・塞勒斯',
+        race: 'human',
+        text: '愚昧的凡人，你們以為星晶共鳴是自由？那只是神偶甦醒前的脈動！',
+      },
+    ],
+    midBattleDialogue: {
+      triggerHpPct: 0.5,
+      lines: [
+        {
+          speaker: '大主教・塞勒斯',
+          race: 'human',
+          text: '不可能……星紋正在反噬聖堂！快啟動最終封印！',
+        },
+      ],
+    },
+    victoryDialogue: [
+      {
+        speaker: '莉莉絲（精靈）',
+        race: 'elf',
+        text: '大聖堂的封印解開了，前方就是「星骸神偶」沉睡的最終祭壇！',
+      },
+    ],
+    rewardWeapons: ['wpn_astral_orb'],
+    rewardItems: {
+      itm_phoenix_down: 2,
+      itm_hp_potion: 3,
+    },
+    goldReward: 500,
+  },
+  {
+    id: 'stage_07_finale',
+    name: '終章：星骸神偶決戰',
+    subtitle: '決定艾爾多利亞命運的最終戰役',
+    width: 12,
+    depth: 12,
+    statScale: { hp: 1.0, atk: 1.0, def: 1.0 },
+    tiles: makeGrid(12, 12, (x, z) => {
+      if (x >= 4 && x <= 7 && z >= 2 && z <= 5) return { height: 4, terrain: 'crystal' };
+      if (z === 7 && (x <= 2 || x >= 9)) return { height: 0, terrain: 'chasm', walkable: false, flyable: true };
+      if ((x === 3 || x === 8) && z >= 4 && z <= 8) return { height: 1, terrain: 'water', moveCost: 2 };
+      return { height: 2, terrain: 'stone' };
+    }),
+    deploymentTiles: [
+      { x: 4, z: 10 },
+      { x: 5, z: 10 },
+      { x: 6, z: 10 },
+      { x: 7, z: 10 },
+    ],
+    enemies: [
+      {
+        id: 'enm_7_god_idol',
+        name: '星骸神偶・阿爾法',
+        race: 'automaton',
+        job: 'chrono_core',
+        x: 5,
+        z: 2,
+        facing: 2,
+        weaponId: 'wpn_astral_orb',
+        armorId: 'arm_aether_plate',
+        extraSkills: ['skl_chrono_overdrive', 'skl_astral_starfall'],
+        enemyVisual: 'crystal_golem',
+        expReward: 320,
+        goldReward: 300,
+        dropItems: [{ itemId: 'itm_phoenix_down', qty: 2 }],
+        dropArmorId: 'arm_aether_plate',
+      },
+      {
+        id: 'enm_7_sentinel',
+        name: '神偶護衛機甲',
+        race: 'automaton',
+        job: 'runic_sentinel',
+        x: 3,
+        z: 4,
+        facing: 2,
+        weaponId: 'wpn_sunfire_sword',
+        armorId: 'arm_mithril_mail',
+        extraSkills: ['skl_runic_aegis'],
+        enemyVisual: 'imperial_knight',
+        expReward: 180,
+        goldReward: 120,
+        dropArmorId: 'arm_mithril_mail',
+      },
+      {
+        id: 'enm_7_gunner',
+        name: '星骸砲擊機',
+        race: 'automaton',
+        job: 'aether_gunner',
+        x: 8,
+        z: 4,
+        facing: 2,
+        weaponId: 'wpn_wind_bow',
+        armorId: 'arm_aether_plate',
+        extraSkills: ['skl_aether_snipe'],
+        enemyVisual: 'void_illusionist',
+        expReward: 180,
+        goldReward: 120,
+      },
+    ],
+    introDialogue: [
+      {
+        speaker: '星骸神偶・阿爾法',
+        race: 'automaton',
+        text: '檢測到異端共鳴……執行艾爾多利亞全境重置程序。',
+      },
+      {
+        speaker: '雷歐（人類）',
+        race: 'human',
+        text: '所有夥伴並肩作戰！這就是我們的最後一戰！',
+      },
+    ],
+    midBattleDialogue: {
+      triggerHpPct: 0.5,
+      lines: [
+        {
+          speaker: '星骸神偶・阿爾法',
+          race: 'automaton',
+          text: '裝甲破損 50%……解除時空限制，全力殲滅！',
+        },
+        {
+          speaker: '零式-星核（機晶族）',
+          race: 'automaton',
+          text: '它的時空核心已經外露了，趁現在集中火力擊破它！',
+        },
+      ],
+    },
+    victoryDialogue: [
+      {
+        speaker: '雷歐（人類）',
+        race: 'human',
+        text: '星骸神偶停止運作了……艾爾多利亞的黎明終於到來！感謝您的遊玩！',
+      },
+    ],
+    rewardWeapons: ['wpn_sunfire_sword'],
+    rewardItems: {
+      itm_phoenix_down: 3,
+      itm_hp_potion: 5,
+    },
+    goldReward: 1000,
   },
 ];
 
@@ -2474,7 +2827,7 @@ export const WORLD_MAP_NODES: WorldMapNode[] = [
     subtitle: '主線起點・跨越深淵',
     kind: 'main',
     stageIndex: 0,
-    xPct: 16,
+    xPct: 10,
     yPct: 52,
     requiresStages: [],
     connectedTo: ['node_tavern', 'node_stage_1', 'node_stage_2'],
@@ -2482,10 +2835,10 @@ export const WORLD_MAP_NODES: WorldMapNode[] = [
   {
     id: 'node_tavern',
     name: '銀秤星紋酒館',
-    subtitle: '補給裝備・藥劑商店',
+    subtitle: '補給裝備・招募夥伴',
     kind: 'tavern',
-    xPct: 38,
-    yPct: 24,
+    xPct: 28,
+    yPct: 22,
     requiresStages: [0],
     connectedTo: [],
   },
@@ -2495,7 +2848,7 @@ export const WORLD_MAP_NODES: WorldMapNode[] = [
     subtitle: '主線・奪回古代核心',
     kind: 'main',
     stageIndex: 1,
-    xPct: 50,
+    xPct: 34,
     yPct: 52,
     requiresStages: [0],
     connectedTo: ['node_stage_3', 'node_stage_4'],
@@ -2506,8 +2859,8 @@ export const WORLD_MAP_NODES: WorldMapNode[] = [
     subtitle: '支線・奪回銀秤金幣',
     kind: 'side',
     stageIndex: 2,
-    xPct: 44,
-    yPct: 78,
+    xPct: 30,
+    yPct: 80,
     requiresStages: [0],
     connectedTo: [],
   },
@@ -2517,8 +2870,8 @@ export const WORLD_MAP_NODES: WorldMapNode[] = [
     subtitle: '支線・高難度試煉',
     kind: 'side',
     stageIndex: 3,
-    xPct: 72,
-    yPct: 26,
+    xPct: 54,
+    yPct: 24,
     requiresStages: [1],
     connectedTo: [],
   },
@@ -2528,9 +2881,31 @@ export const WORLD_MAP_NODES: WorldMapNode[] = [
     subtitle: '主線・決戰聖殿騎士團',
     kind: 'main',
     stageIndex: 4,
-    xPct: 84,
-    yPct: 56,
+    xPct: 58,
+    yPct: 54,
     requiresStages: [1],
+    connectedTo: ['node_stage_5'],
+  },
+  {
+    id: 'node_stage_5',
+    name: '第三章：蒼白大聖堂',
+    subtitle: '主線・星紋教廷真相',
+    kind: 'main',
+    stageIndex: 5,
+    xPct: 75,
+    yPct: 52,
+    requiresStages: [4],
+    connectedTo: ['node_stage_6'],
+  },
+  {
+    id: 'node_stage_6',
+    name: '終章：星骸神偶決戰',
+    subtitle: '最終戰役・黎明降臨',
+    kind: 'main',
+    stageIndex: 6,
+    xPct: 90,
+    yPct: 52,
+    requiresStages: [5],
     connectedTo: [],
   },
 ];
@@ -2560,6 +2935,7 @@ export const TAVERN_CATALOG: ShopEntry[] = [
   { kind: 'item', id: 'itm_mp_ether', price: 50 },
   { kind: 'item', id: 'itm_repair_core', price: 55 },
   { kind: 'item', id: 'itm_panacea', price: 45 },
+  { kind: 'item', id: 'itm_phoenix_down', price: 85 },
 ];
 
 export const INITIAL_PARTY_PRESETS: Array<{
@@ -2628,7 +3004,8 @@ export function computeUnitStats(
   weaponId: string,
   armorId: string,
   preserveHpMpRatio?: { hpRatio: number; mpRatio: number },
-  level = 1
+  level = 1,
+  passiveSkillId?: string
 ): UnitState['stats'] {
   const race = RACES[raceId];
   const job = JOBS[jobId];
@@ -2638,18 +3015,21 @@ export function computeUnitStats(
 
   const maxHp = job.baseStats.hp + race.statBonus.hp + (armor?.hpBonus ?? 0) + lvOffset * 12;
   const maxMp = job.baseStats.mp + race.statBonus.mp + (armor?.mpBonus ?? 0) + lvOffset * 4;
+  const baseAtk = job.baseStats.atk + race.statBonus.atk + (weapon?.atk ?? 0) + lvOffset * 2;
+  const atk = passiveSkillId === 'pas_atk_up' ? Math.round(baseAtk * 1.15) : baseAtk;
+  const moveBonus = passiveSkillId === 'pas_move_plus' ? 1 : 0;
 
   return {
     maxHp,
     hp: preserveHpMpRatio ? Math.max(1, Math.round(maxHp * preserveHpMpRatio.hpRatio)) : maxHp,
     maxMp,
     mp: preserveHpMpRatio ? Math.round(maxMp * preserveHpMpRatio.mpRatio) : maxMp,
-    atk: job.baseStats.atk + race.statBonus.atk + (weapon?.atk ?? 0) + lvOffset * 2,
+    atk,
     mag: job.baseStats.mag + race.statBonus.mag + (weapon?.mag ?? 0) + lvOffset * 2,
     def: Math.round(job.baseStats.def + race.statBonus.def + (armor?.def ?? 0) + lvOffset * 1.5),
     mdef: Math.round(job.baseStats.mdef + race.statBonus.mdef + (armor?.mdef ?? 0) + lvOffset * 1.5),
     spd: Math.max(4, Math.round(job.baseStats.spd + race.statBonus.spd + lvOffset * 0.6)),
-    move: Math.max(2, job.baseStats.move + race.statBonus.move + (armor?.moveBonus ?? 0)),
+    move: Math.max(2, job.baseStats.move + race.statBonus.move + (armor?.moveBonus ?? 0) + moveBonus),
     jump: Math.max(1, job.baseStats.jump + race.statBonus.jump + (armor?.jumpBonus ?? 0)),
   };
 }

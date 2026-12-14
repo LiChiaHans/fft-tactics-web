@@ -815,4 +815,172 @@ runTest('Stage 0 enemies have reduced scaled HP/ATK via map.statScale', () => {
   assert.ok(enemy0.stats.atk < unscaled.atk, `Stage 0 enemy ATK (${enemy0.stats.atk}) < unscaled (${unscaled.atk})`);
 });
 
+// 28. Sub-Job skills, Reaction (rx_counter) & Passive (pas_move_plus, pas_mp_saver)
+runTest('Sub-Job skills, Reaction (rx_counter) & Passive (pas_move_plus, pas_mp_saver)', () => {
+  const state = core.createInitialBattleState(0);
+  state.phase = 'battle';
+  const rein = state.units.find((u) => u.team === 'player' && u.race === 'human');
+  const enemy = state.units.find((u) => u.team === 'enemy');
+  assert.ok(rein && enemy);
+
+  // Sub-Job: set subJob='mage' (unlocked Tier 1) -> getAvailableSkills includes 'subjob' skill
+  core.setUnitSubJob(state, rein.id, 'mage');
+  assert.equal(rein.subJob, 'mage');
+  const subSkills = core.getAvailableSkills(rein).filter((s) => s.source === 'subjob');
+  assert.ok(subSkills.length >= 1, 'Sub-Job adds subjob-sourced skills');
+
+  // Passive: pas_move_plus adds +1 Move; pas_mp_saver reduces MP cost by 25%
+  const baseMove = rein.stats.move;
+  core.setUnitPassive(state, rein.id, 'pas_move_plus');
+  assert.equal(rein.stats.move, baseMove + 1, 'pas_move_plus grants Move +1');
+
+  core.setUnitPassive(state, rein.id, 'pas_mp_saver');
+  const fireball = core.SKILLS.skl_fireball;
+  assert.equal(core.getEffectiveMpCost(rein, fireball), Math.max(1, Math.floor(fireball.mpCost * 0.75)), 'pas_mp_saver reduces MP cost by 25%');
+
+  // Reaction: rx_counter counters when enemy attacks adjacent player unit
+  core.setUnitReaction(state, rein.id, 'rx_counter');
+  rein.x = enemy.x - 1;
+  rein.z = enemy.z;
+  rein.facing = 1;
+  rein.stats.hp = 9999;
+  rein.stats.maxHp = 9999;
+  const enemyHpBefore = enemy.stats.hp;
+  enemy.hasActed = false;
+  const evs = core.executeBasicAttack(state, enemy.id, rein.x, rein.z);
+  assert.ok(enemy.stats.hp < enemyHpBefore, 'rx_counter deals counter damage to adjacent attacker');
+  assert.ok(evs.some((e) => e.text.includes('反擊')), 'rx_counter emits counter event');
+});
+
+// 29. undoLastMove restores coordinates & hasMoved = false
+runTest('undoLastMove restores coordinates, facing, and hasMoved = false', () => {
+  const state = core.createInitialBattleState(0);
+  state.phase = 'battle';
+  const rein = state.units.find((u) => u.team === 'player' && u.race === 'human');
+  assert.ok(rein);
+  const origX = rein.x;
+  const origZ = rein.z;
+  const origFacing = rein.facing;
+
+  core.executeMove(state, rein.id, origX + 1, origZ);
+  assert.equal(rein.x, origX + 1);
+  assert.equal(rein.hasMoved, true);
+
+  const undone = core.undoLastMove(state, rein.id);
+  assert.equal(undone, true, 'undoLastMove returns true');
+  assert.equal(rein.x, origX, 'x restored');
+  assert.equal(rein.z, origZ, 'z restored');
+  assert.equal(rein.facing, origFacing, 'facing restored');
+  assert.equal(rein.hasMoved, false, 'hasMoved reset to false');
+});
+
+// 30. Water Electro-Conduction & Knockback Wall-Slam
+runTest('Water Electro-Conduction chain damage & Knockback Wall-Slam bonus damage', () => {
+  // Build a controlled 5x3 map: (1,1) water, (2,1) water, (3,1) stone, (4,1) wall
+  const tiles = [];
+  for (let z = 0; z < 3; z++) {
+    for (let x = 0; x < 5; x++) {
+      let terrain = 'stone';
+      let walkable = true;
+      let flyable = true;
+      let height = 1;
+      if ((x === 1 || x === 2) && z === 1) terrain = 'water';
+      if (x === 4 && z === 1) {
+        terrain = 'wall';
+        walkable = false;
+        flyable = false;
+        height = 4;
+      }
+      tiles.push({ x, z, height, terrain, walkable, flyable, blocksLOS: terrain === 'wall', moveCost: 1 });
+    }
+  }
+  const state = core.createInitialBattleState(0);
+  state.phase = 'battle';
+  state.map = { ...state.map, width: 5, depth: 3, tiles };
+
+  const caster = state.units.find((u) => u.team === 'player' && u.race === 'human');
+  const e1 = state.units.find((u) => u.team === 'enemy');
+  const e2 = state.units.find((u) => u.team === 'enemy' && u.id !== e1.id);
+  assert.ok(caster && e1 && e2);
+
+  // Place caster on stone (0,1), e1 on water (1,1), e2 on water (2,1)
+  caster.x = 0; caster.z = 1; caster.stats.mp = 100; caster.hasActed = false;
+  e1.x = 1; e1.z = 1; e1.stats.hp = 500; e1.stats.maxHp = 500;
+  e2.x = 2; e2.z = 1; e2.stats.hp = 500; e2.stats.maxHp = 500;
+
+  // Find a lightning skill (element === 'lightning')
+  const lightningSkill = Object.values(core.SKILLS).find((s) => s.element === 'lightning');
+  assert.ok(lightningSkill, 'Lightning skill exists');
+  const e2Before = e2.stats.hp;
+  const elecEvs = core.executeSkill(state, caster.id, lightningSkill.id, e1.x, e1.z);
+  assert.ok(e2.stats.hp < e2Before, 'Water electro-conduction chains damage to adjacent unit on water');
+  assert.ok(elecEvs.some((e) => e.text.includes('水中感電')), 'Emits electro-conduction event');
+
+  // Knockback Wall-Slam: caster at (2,1), e1 at (3,1) next to wall at (4,1)
+  caster.x = 2; caster.z = 1; caster.hasActed = false;
+  e1.x = 3; e1.z = 1; e1.alive = true; e1.stats.hp = 500; e1.stats.maxHp = 500;
+  e2.x = 0; e2.z = 0;
+  const kbSkill = Object.values(core.SKILLS).find((s) => s.knockback === true);
+  assert.ok(kbSkill, 'Knockback skill exists');
+  const kbEvs = core.executeSkill(state, caster.id, kbSkill.id, e1.x, e1.z);
+  assert.ok(kbEvs.some((e) => e.text.includes('撞牆')), 'Knockback into wall emits wall-slam bonus damage event');
+});
+
+// 31. KO 3-turn countdown & revival with itm_phoenix_down
+runTest('KO 3-turn countdown & revival with itm_phoenix_down', () => {
+  const state = core.createInitialBattleState(0);
+  state.phase = 'battle';
+  const rein = state.units.find((u) => u.team === 'player' && u.race === 'human');
+  const ally = state.units.find((u) => u.team === 'player' && u.id !== rein.id);
+  const enemy = state.units.find((u) => u.team === 'enemy');
+  assert.ok(rein && ally && enemy);
+
+  rein.stats.hp = 1;
+  enemy.x = rein.x + 1;
+  enemy.z = rein.z;
+  enemy.hasActed = false;
+  core.executeBasicAttack(state, enemy.id, rein.x, rein.z);
+
+  assert.equal(rein.alive, false, 'KO sets alive = false');
+  assert.equal(rein.koCountdown, 3, 'KO sets koCountdown = 3 for player unit');
+
+  // Revive using itm_phoenix_down
+  ally.x = rein.x - 1;
+  ally.z = rein.z;
+  ally.hasActed = false;
+  state.inventory.itm_phoenix_down = 1;
+  const revEvs = core.executeItem(state, ally.id, 'itm_phoenix_down', rein.x, rein.z);
+  assert.equal(rein.alive, true, 'Phoenix Down revives KO unit');
+  assert.equal(rein.koCountdown, undefined, 'koCountdown cleared on revival');
+  assert.ok(rein.stats.hp > 0, 'Revived unit has positive HP');
+  assert.ok(revEvs.some((e) => e.text.includes('復活')), 'Emits revival event');
+});
+
+// 32. Tavern Hero Recruitment & 7-stage World Map completeness
+runTest('Tavern recruitHeroFromTavern & 7-stage World Map completeness', () => {
+  assert.equal(core.STAGES.length, 7, 'STAGES has 7 stages');
+  const stageIndicesInMap = new Set(
+    core.WORLD_MAP_NODES.filter((n) => n.stageIndex !== undefined).map((n) => n.stageIndex)
+  );
+  for (let i = 0; i < 7; i++) {
+    assert.ok(stageIndicesInMap.has(i), `WORLD_MAP_NODES covers Stage ${i}`);
+  }
+
+  const state = core.startNewGame();
+  const recruit = core.TAVERN_RECRUITS[0];
+  assert.ok(recruit, 'At least 1 tavern recruit defined');
+  const countBefore = state.units.filter((u) => u.team === 'player').length;
+
+  state.gold = recruit.cost + 50;
+  const res = core.recruitHeroFromTavern(state, recruit.id);
+  assert.equal(res.ok, true, 'recruitHeroFromTavern succeeds with enough gold');
+  assert.equal(state.gold, 50, 'Gold deducted');
+  assert.equal(state.units.filter((u) => u.team === 'player').length, countBefore + 1, 'Recruited hero added to party');
+
+  // Duplicate recruit should fail
+  state.gold = 9999;
+  const dupRes = core.recruitHeroFromTavern(state, recruit.id);
+  assert.equal(dupRes.ok, false, 'Cannot recruit same hero twice');
+});
+
 console.log(`\nAll ${passed} headless core tests passed!`);

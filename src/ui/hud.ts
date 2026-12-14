@@ -4,16 +4,20 @@ import {
   getMasteryRequiredCasts,
   ITEMS,
   JOBS,
+  PASSIVE_SKILLS,
   RACES,
+  REACTION_SKILLS,
   SKILLS,
   STAGES,
   STAT_CAPS,
   STATUS_DEFS,
   TAVERN_CATALOG,
+  TAVERN_RECRUITS,
   WEAPONS,
   WORLD_MAP_NODES,
 } from '../data/gameData';
 import {
+  getEffectiveMpCost,
   getJobUnlockStatus,
   getRaceJobTree,
   isWorldNodeUnlocked,
@@ -29,6 +33,7 @@ import {
 import {
   AttackPreview,
   BattleState,
+  DialogueLine,
   Facing,
   JobId,
   SaveSlotSummary,
@@ -42,7 +47,7 @@ export type HudMode = 'idle' | 'move' | 'attack' | 'skill' | 'item' | 'facing';
 
 export interface AvailableSkillEntry {
   skillId: string;
-  source: 'innate' | 'weapon' | 'armor' | 'mastered';
+  source: 'innate' | 'subjob' | 'weapon' | 'armor' | 'mastered';
   used: number;
   required: number;
   mastered: boolean;
@@ -63,12 +68,18 @@ export interface HudRenderContext {
   availableSkills: AvailableSkillEntry[];
   hasNextStage: boolean;
   isMuted: boolean;
+  battleSpeed?: 1 | 2;
+  midBattleDialogueLines?: DialogueLine[] | null;
+  midBattleDialogueIndex?: number;
   saveSlots?: Array<SaveSlotSummary | null>;
 }
 
 export interface HudCallbacks {
   onRotateLeft: () => void;
   onRotateRight: () => void;
+  onZoomIn?: () => void;
+  onZoomOut?: () => void;
+  onToggleSpeed?: () => void;
   onToggleMute: () => void;
   onNewGame?: () => void;
   onLoadSlot?: (slotId: number) => void;
@@ -77,14 +88,20 @@ export interface HudCallbacks {
   onReturnTitle?: () => void;
   onDialogueNext: () => void;
   onDialogueSkip: () => void;
+  onMidDialogueNext?: () => void;
+  onMidDialogueSkip?: () => void;
   onPrepSelectUnit: (unitId: string) => void;
   onPrepChangeJob: (unitId: string, jobId: JobId) => void;
   onPrepChangeWeapon: (unitId: string, weaponId: string) => void;
   onPrepChangeArmor: (unitId: string, armorId: string) => void;
   onPrepUnequipWeapon?: (unitId: string) => void;
   onPrepUnequipArmor?: (unitId: string) => void;
+  onSetSubJob?: (unitId: string, jobId: JobId | undefined) => void;
+  onSetReaction?: (unitId: string, skillId: string | undefined) => void;
+  onSetPassive?: (unitId: string, skillId: string | undefined) => void;
   onStartBattle: () => void;
   onSelectActionMode: (mode: HudMode) => void;
+  onUndoMove?: () => void;
   onSelectSkill: (skillId: string) => void;
   onSelectItem: (itemId: string) => void;
   onConfirmWaitFacing: (facing: Facing) => void;
@@ -95,6 +112,7 @@ export interface HudCallbacks {
   onEnterWorldNode?: (nodeId: string) => void;
   onOpenWorldMap?: () => void;
   onBuyShopItem?: (entry: ShopEntry) => void;
+  onRecruitHero?: (recruitId: string) => void;
 }
 
 function esc(str: string): string {
@@ -194,7 +212,8 @@ export class TacticalHud {
   private compendiumOpen = false;
   private compendiumTab: 'races' | 'jobs' | 'statuses' | 'items' | 'enemies' = 'races';
   private tavernOpen = false;
-  private tavernTab: 'weapon' | 'armor' | 'item' = 'weapon';
+  private tavernTab: 'weapon' | 'armor' | 'item' | 'recruit' = 'weapon';
+  private prepDrawerOpen = false;
   private lastCtx: HudRenderContext | null = null;
 
   constructor(root: HTMLElement, callbacks: HudCallbacks) {
@@ -327,7 +346,14 @@ export class TacticalHud {
           ${
             state.phase !== 'worldmap'
               ? `<button class="btn" id="btn-rot-left" title="左轉 90° (Q)">↺ Q</button>
-                 <button class="btn" id="btn-rot-right" title="右轉 90° (E)">↻ E</button>`
+                 <button class="btn" id="btn-rot-right" title="右轉 90° (E)">↻ E</button>
+                 <button class="btn" id="btn-zoom-in" title="放大地圖">🔍+</button>
+                 <button class="btn" id="btn-zoom-out" title="縮小地圖">🔍-</button>`
+              : ''
+          }
+          ${
+            state.phase === 'battle'
+              ? `<button class="btn ${ctx.battleSpeed === 2 ? 'btn-active' : ''}" id="btn-speed-toggle" title="戰鬥速度">⏩ ${ctx.battleSpeed === 2 ? '2x' : '1x'}</button>`
               : ''
           }
           <button class="btn" id="btn-mute" title="音效開關">${isMuted ? '🔇' : '🔊'}</button>
@@ -458,8 +484,37 @@ export class TacticalHud {
       : '';
     const armorIconUrl = currentArmor ? getArmorIconUrl(currentArmor.id) : '';
 
+    const subJobOptions = raceTree
+      .filter((node) => node.jobId !== selected.job && getJobUnlockStatus(state, selected, node.jobId).unlocked)
+      .map((node) => {
+        const jid = node.jobId;
+        const lv = selected.jobLevels[jid] ?? 1;
+        return `<option value="${jid}" ${jid === selected.subJob ? 'selected' : ''}>${esc(JOBS[jid].name)}（Lv.${lv}）</option>`;
+      })
+      .join('');
+
+    const reactionOptions = Object.values(REACTION_SKILLS)
+      .map(
+        (rx) =>
+          `<option value="${esc(rx.id)}" ${rx.id === selected.reactionSkillId ? 'selected' : ''}>${esc(rx.name)}</option>`
+      )
+      .join('');
+
+    const passiveOptions = Object.values(PASSIVE_SKILLS)
+      .map(
+        (pas) =>
+          `<option value="${esc(pas.id)}" ${pas.id === selected.passiveSkillId ? 'selected' : ''}>${esc(pas.name)}</option>`
+      )
+      .join('');
+
+    const currentReaction = selected.reactionSkillId ? REACTION_SKILLS[selected.reactionSkillId] : null;
+    const currentPassive = selected.passiveSkillId ? PASSIVE_SKILLS[selected.passiveSkillId] : null;
+
     return `
-      <div class="panel prep-sidebar-left">
+      <button class="btn btn-gold prep-mobile-toggle" id="btn-toggle-prep-drawer">
+        ${this.prepDrawerOpen ? '▼ 收合整備面板（拖曳角色）' : `▲ 展開整備：${esc(selected.name)}`}
+      </button>
+      <div class="panel prep-sidebar-left ${this.prepDrawerOpen ? 'drawer-open' : ''}">
         <div style="font-size:13px;font-weight:700;color:var(--accent-gold);margin-bottom:2px;">
           我方出戰隊伍 (${playerUnits.length})
         </div>
@@ -495,7 +550,7 @@ export class TacticalHud {
         </div>
       </div>
 
-      <div class="panel prep-sidebar-right">
+      <div class="panel prep-sidebar-right ${this.prepDrawerOpen ? 'drawer-open' : ''}">
         <div class="icon-row" style="justify-content:space-between;">
           <div class="icon-row">
             <img class="px-portrait" src="${getUnitPortraitUrl(selected)}" alt="${esc(selected.name)}" />
@@ -523,6 +578,32 @@ export class TacticalHud {
           </div>
           <select class="select-input" id="sel-job">${jobOptions}</select>
           <div style="font-size:11px;color:var(--text-muted);">${esc(jobDef.description)}</div>
+        </div>
+
+        <div class="form-group">
+          <label for="sel-subjob">副職業 (Sub-Job)</label>
+          <select class="select-input" id="sel-subjob">
+            <option value="">-- 無副職業 --</option>
+            ${subJobOptions}
+          </select>
+        </div>
+
+        <div class="form-group">
+          <label for="sel-reaction">反應技 (Reaction)</label>
+          <select class="select-input" id="sel-reaction">
+            <option value="">-- 無反應技 --</option>
+            ${reactionOptions}
+          </select>
+          ${currentReaction ? `<div style="font-size:11px;color:var(--text-muted);">${esc(currentReaction.description)}</div>` : ''}
+        </div>
+
+        <div class="form-group">
+          <label for="sel-passive">被動技 (Passive)</label>
+          <select class="select-input" id="sel-passive">
+            <option value="">-- 無被動技 --</option>
+            ${passiveOptions}
+          </select>
+          ${currentPassive ? `<div style="font-size:11px;color:var(--text-muted);">${esc(currentPassive.description)}</div>` : ''}
         </div>
 
         <div class="form-group">
@@ -770,39 +851,47 @@ export class TacticalHud {
     const stageViewHtml =
       this.jobModalTab === 'tree'
         ? `
-          <div class="job-tree-parchment">
-            <svg class="job-tree-svg" viewBox="0 0 100 100" preserveAspectRatio="none">
-              <defs>
-                <marker id="tree-arrow" markerWidth="6" markerHeight="6" refX="5" refY="3" orient="auto">
-                  <path d="M0,0 L6,3 L0,6 Z" fill="#78350f" />
-                </marker>
-              </defs>
-              ${treeArrowsHtml}
-            </svg>
-            ${treeNodesHtml}
+          <div class="job-tree-scroll">
+            <div class="job-tree-parchment">
+              <svg class="job-tree-svg" viewBox="0 0 100 100" preserveAspectRatio="none">
+                <defs>
+                  <marker id="tree-arrow" markerWidth="6" markerHeight="6" refX="5" refY="3" orient="auto">
+                    <path d="M0,0 L6,3 L0,6 Z" fill="#78350f" />
+                  </marker>
+                </defs>
+                ${treeArrowsHtml}
+              </svg>
+              ${treeNodesHtml}
+            </div>
           </div>`
         : `
-          <div class="job-ring-stage" style="background-image:url('${getStoneFloorPatternUrl()}');">
-            ${nodesHtml}
-            <div class="job-ring-center">
-              <img class="px-sprite" src="${centerSpriteUrl}" alt="${esc(jobDef.name)}" />
+          <div class="job-tree-scroll">
+            <div class="job-ring-stage" style="background-image:url('${getStoneFloorPatternUrl()}');">
+              ${nodesHtml}
+              <div class="job-ring-center">
+                <img class="px-sprite" src="${centerSpriteUrl}" alt="${esc(jobDef.name)}" />
+              </div>
             </div>
           </div>`;
 
     return `
-      <div class="modal-backdrop">
+      <div class="modal-backdrop" data-backdrop-close="job">
         <div class="panel job-ring-modal">
-          <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;">
+          <div class="modal-header">
             <strong style="font-size:16px;color:var(--accent-gold);">✦ 轉職系統 — ${esc(unit.name)} (${esc(getRaceLabel(unit))})</strong>
-            <div class="job-modal-tabs">
-              <button class="btn ${this.jobModalTab === 'tree' ? 'btn-gold' : ''}" id="btn-tab-tree">職業樹 (Job Tree)</button>
-              <button class="btn ${this.jobModalTab === 'ring' ? 'btn-gold' : ''}" id="btn-tab-ring">職階環 (Job Ring)</button>
+            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+              <div class="job-modal-tabs">
+                <button class="btn ${this.jobModalTab === 'tree' ? 'btn-gold' : ''}" id="btn-tab-tree">職業樹</button>
+                <button class="btn ${this.jobModalTab === 'ring' ? 'btn-gold' : ''}" id="btn-tab-ring">職階環</button>
+              </div>
+              <button class="btn modal-close-x" id="btn-job-ring-x" aria-label="關閉">✕</button>
             </div>
           </div>
 
-          ${stageViewHtml}
+          <div class="modal-body">
+            ${stageViewHtml}
 
-          <div class="job-ring-nameplate">
+            <div class="job-ring-nameplate">
             <div style="flex:1;">
               <div style="font-size:15px;font-weight:800;color:var(--accent-gold);">
                 ${previewUnlock.unlocked ? '' : '🔒 '}${esc(jobDef.name)}
@@ -823,6 +912,8 @@ export class TacticalHud {
             <div style="min-width:215px;">
               ${renderStatBars(previewStats, true)}
             </div>
+          </div>
+
           </div>
 
           <div class="modal-actions">
@@ -855,7 +946,35 @@ export class TacticalHud {
         ? this.renderTargetPreview(targetPreview, targetUnit)
         : '';
 
-    return `${unitCardHtml}${previewHtml}${actionMenuHtml}`;
+    const midDlgHtml =
+      ctx.midBattleDialogueLines && ctx.midBattleDialogueLines.length > 0
+        ? this.renderMidBattleDialogue(
+            ctx.midBattleDialogueLines,
+            ctx.midBattleDialogueIndex ?? 0
+          )
+        : '';
+
+    return `${unitCardHtml}${previewHtml}${actionMenuHtml}${midDlgHtml}`;
+  }
+
+  private renderMidBattleDialogue(lines: DialogueLine[], idx: number): string {
+    const line = lines[idx] ?? lines[0];
+    if (!line) return '';
+    const raceBadge = line.race
+      ? `<span class="badge">${esc(RACES[line.race]?.name ?? '')}</span>`
+      : '';
+    return `
+      <div class="panel dialogue-overlay" style="z-index:40;">
+        <div class="dialogue-speaker">⚔️ ${esc(line.speaker)} ${raceBadge}</div>
+        <div class="dialogue-text">${esc(line.text)}</div>
+        <div class="dialogue-actions">
+          <button class="btn" id="btn-mid-dlg-skip">跳過對話</button>
+          <button class="btn btn-gold" id="btn-mid-dlg-next">
+            ${idx >= lines.length - 1 ? '繼續戰鬥 ▶' : '下一句 ▶'}
+          </button>
+        </div>
+      </div>
+    `;
   }
 
   private renderUnitCard(unit: UnitState, tile: TileData | null): string {
@@ -871,9 +990,13 @@ export class TacticalHud {
           <div style="flex:1;min-width:0;">
             <div class="unit-card-header" style="margin-bottom:2px;">
               <span class="unit-card-name">${esc(unit.name)} <span class="badge badge-gold">Lv.${unit.level}</span></span>
-              <span class="badge ${unit.team === 'player' ? '' : 'badge-red'}">
-                ${unit.team === 'player' ? '我方' : '敵方'}
-              </span>
+              ${
+                unit.koCountdown !== undefined && unit.koCountdown > 0
+                  ? `<span class="badge badge-red">💀 倒數 ${unit.koCountdown} 回合</span>`
+                  : `<span class="badge ${unit.team === 'player' ? '' : 'badge-red'}">${
+                      unit.team === 'player' ? '我方' : '敵方'
+                    }</span>`
+              }
             </div>
             <div class="unit-card-sub" style="margin-bottom:0;">
               ${esc(getRaceLabel(unit))} · ${esc(JOBS[unit.job].name)} ${unit.canFly ? '· 🪽飛行' : ''}
@@ -976,12 +1099,15 @@ export class TacticalHud {
             .map((entry) => {
               const s = SKILLS[entry.skillId];
               if (!s) return '';
-              const enoughMp = unit.stats.mp >= s.mpCost;
-              const blockedBySilence = isSilenced && s.mpCost > 0;
+              const effMp = getEffectiveMpCost(unit, s);
+              const enoughMp = unit.stats.mp >= effMp;
+              const blockedBySilence = isSilenced && effMp > 0;
               const tag = blockedBySilence
                 ? `<span class="badge badge-red">🔇 沉默中</span>`
                 : entry.source === 'mastered'
                 ? `<span class="badge badge-gold">★ 已精通</span>`
+                : entry.source === 'subjob'
+                ? `<span class="badge badge-gold">[副職]</span>`
                 : entry.source === 'weapon'
                 ? `<span class="badge">武器技 ${entry.used}/${entry.required}</span>`
                 : entry.source === 'armor'
@@ -993,7 +1119,7 @@ export class TacticalHud {
                 }>
                   <div class="skill-item-top">
                     <span>${esc(s.name)}</span>
-                    <span>MP ${s.mpCost} ${tag}</span>
+                    <span>MP ${effMp} ${tag}</span>
                   </div>
                   <div class="skill-item-desc">${esc(s.description)}</div>
                 </button>`;
@@ -1068,6 +1194,11 @@ export class TacticalHud {
             unit.hasActed || isDisabled ? 'disabled' : ''
           }>${isDisabled ? '🚫 封動中' : '消耗道具'}</button>
         </div>
+        ${
+          unit.hasMoved && !unit.hasActed
+            ? `<button class="btn" id="btn-undo-move">↩ 撤銷移動</button>`
+            : ''
+        }
         <button class="btn btn-gold" id="btn-act-wait">待機 / 決定朝向</button>
         ${subPanel}
       </div>
@@ -1183,24 +1314,29 @@ export class TacticalHud {
     ];
 
     return `
-      <div class="modal-backdrop">
+      <div class="modal-backdrop" data-backdrop-close="backpack">
         <div class="panel backpack-modal">
-          <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;">
+          <div class="modal-header">
             <strong style="font-size:16px;color:var(--accent-gold);">🎒 冒險者背包</strong>
-            <div class="job-modal-tabs">
-              ${tabs
-                .map(
-                  (t) =>
-                    `<button class="btn ${this.backpackTab === t.id ? 'btn-gold' : ''}" data-bp-tab="${t.id}">${t.label}</button>`
-                )
-                .join('')}
+            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+              <div class="job-modal-tabs">
+                ${tabs
+                  .map(
+                    (t) =>
+                      `<button class="btn ${this.backpackTab === t.id ? 'btn-gold' : ''}" data-bp-tab="${t.id}">${t.label}</button>`
+                  )
+                  .join('')}
+              </div>
+              <button class="btn modal-close-x" id="btn-backpack-x" aria-label="關閉">✕</button>
             </div>
           </div>
-          ${
-            cards.length > 0
-              ? `<div class="backpack-grid">${cards.join('')}</div>`
-              : `<div class="backpack-empty">目前背包空空如也，擊敗敵人或過關即可掉落道具！</div>`
-          }
+          <div class="modal-body">
+            ${
+              cards.length > 0
+                ? `<div class="backpack-grid">${cards.join('')}</div>`
+                : `<div class="backpack-empty">目前背包空空如也，擊敗敵人或過關即可掉落道具！</div>`
+            }
+          </div>
           <div class="modal-actions">
             <button class="btn btn-gold" id="btn-backpack-close">關閉背包</button>
           </div>
@@ -1266,12 +1402,15 @@ export class TacticalHud {
       .join('');
 
     return `
-      <div class="modal-backdrop">
+      <div class="modal-backdrop" data-backdrop-close="save">
         <div class="panel save-modal">
-          <div style="display:flex;justify-content:space-between;align-items:center;">
+          <div class="modal-header">
             <strong style="font-size:16px;color:var(--accent-gold);">💾 冒險紀錄（3 欄位存檔 / 讀檔）</strong>
+            <button class="btn modal-close-x" id="btn-save-x" aria-label="關閉">✕</button>
           </div>
-          ${slotCards}
+          <div class="modal-body" style="display:flex;flex-direction:column;gap:10px;">
+            ${slotCards}
+          </div>
           <div class="modal-actions">
             <button class="btn" id="btn-save-close">關閉</button>
           </div>
@@ -1492,20 +1631,25 @@ export class TacticalHud {
     }
 
     return `
-      <div class="modal-backdrop">
+      <div class="modal-backdrop" data-backdrop-close="compendium">
         <div class="panel compendium-modal">
-          <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;">
+          <div class="modal-header">
             <strong style="font-size:16px;color:var(--accent-gold);">📖 冒險者圖鑑</strong>
-            <div class="job-modal-tabs" style="flex-wrap:wrap;">
-              ${tabs
-                .map(
-                  (t) =>
-                    `<button class="btn ${this.compendiumTab === t.id ? 'btn-gold' : ''}" data-comp-tab="${t.id}">${t.label}</button>`
-                )
-                .join('')}
+            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+              <div class="job-modal-tabs" style="flex-wrap:wrap;">
+                ${tabs
+                  .map(
+                    (t) =>
+                      `<button class="btn ${this.compendiumTab === t.id ? 'btn-gold' : ''}" data-comp-tab="${t.id}">${t.label}</button>`
+                  )
+                  .join('')}
+              </div>
+              <button class="btn modal-close-x" id="btn-compendium-x" aria-label="關閉">✕</button>
             </div>
           </div>
-          <div class="compendium-body">${bodyHtml}</div>
+          <div class="modal-body">
+            <div class="compendium-body">${bodyHtml}</div>
+          </div>
           <div class="modal-actions">
             <button class="btn btn-gold" id="btn-compendium-close">關閉圖鑑</button>
           </div>
@@ -1582,11 +1726,13 @@ export class TacticalHud {
               <span class="badge" style="border-color:#06b6d4;color:#67e8f9;">虛線：支線委託</span>
             </div>
           </div>
-          <div class="worldmap-canvas">
-            <svg class="worldmap-svg" viewBox="0 0 100 100" preserveAspectRatio="none">
-              ${linesHtml}
-            </svg>
-            ${nodesHtml}
+          <div class="worldmap-scroll">
+            <div class="worldmap-canvas">
+              <svg class="worldmap-svg" viewBox="0 0 100 100" preserveAspectRatio="none">
+                ${linesHtml}
+              </svg>
+              ${nodesHtml}
+            </div>
           </div>
         </div>
       </div>
@@ -1595,85 +1741,128 @@ export class TacticalHud {
 
   private renderTavernModal(ctx: HudRenderContext): string {
     const { state } = ctx;
-    const tabs: Array<{ id: 'weapon' | 'armor' | 'item'; label: string }> = [
+    const tabs: Array<{ id: 'weapon' | 'armor' | 'item' | 'recruit'; label: string }> = [
       { id: 'weapon', label: '武器' },
       { id: 'armor', label: '防具' },
       { id: 'item', label: '消耗品' },
+      { id: 'recruit', label: '招募夥伴' },
     ];
 
-    const entries = TAVERN_CATALOG.filter((e) => e.kind === this.tavernTab);
-    const cardsHtml = entries
-      .map((entry, idx) => {
-        const canAfford = state.gold >= entry.price;
-        let name = entry.id;
-        let desc = '';
-        let statsText = '';
-        let iconUrl = '';
-        let alreadyOwned = false;
-
-        if (entry.kind === 'weapon' && WEAPONS[entry.id]) {
-          const w = WEAPONS[entry.id];
-          const wSkl = w.defaultSkillId ? SKILLS[w.defaultSkillId] : null;
-          name = w.name;
-          desc = wSkl ? `專屬技【${wSkl.name}】：${wSkl.description}` : w.description;
-          statsText = `攻擊+${w.atk} 魔攻+${w.mag} 射程 ${w.rangeMin}-${w.rangeMax}`;
-          iconUrl = getWeaponIconUrl(w.weaponType, w.colorHex);
-          alreadyOwned = state.ownedWeapons.includes(entry.id);
-        } else if (entry.kind === 'armor' && ARMORS[entry.id]) {
-          const a = ARMORS[entry.id];
-          const aSkl = SKILLS[a.armorSkillId];
-          name = a.name;
-          desc = aSkl ? `防具技【${aSkl.name}】：${aSkl.description}` : a.description;
-          statsText = `防禦+${a.def} 魔防+${a.mdef}${a.grantsFly ? ' · 賦予飛行' : ''}`;
-          iconUrl = getArmorIconUrl(entry.id);
-          alreadyOwned = state.ownedArmors.includes(entry.id);
-        } else if (entry.kind === 'item' && ITEMS[entry.id]) {
-          const itm = ITEMS[entry.id];
-          name = itm.name;
-          desc = itm.description;
-          statsText = `持有：${state.inventory[entry.id] ?? 0} 個`;
-          iconUrl = getItemIconUrl(entry.id);
-        }
-
-        const disabled = !canAfford || alreadyOwned;
+    let cardsHtml = '';
+    if (this.tavernTab === 'recruit') {
+      cardsHtml = TAVERN_RECRUITS.map((r) => {
+        const recruited = state.recruitedIds.includes(r.id);
+        const canAfford = state.gold >= r.cost;
+        const jobDef = JOBS[r.startingJob];
+        const wType = jobDef.allowedWeapons[0] ?? 'sword';
+        const spriteUrl = getUnitSpriteDataUrl(
+          r.race,
+          r.subRace,
+          r.startingJob,
+          wType,
+          'player',
+          'idle1'
+        );
+        const raceName = RACES[r.race]?.name ?? r.race;
+        const disabled = recruited || !canAfford;
         return `
           <div class="backpack-card" style="justify-content:space-between;">
             <div class="icon-row" style="align-items:flex-start;flex:1;">
-              ${iconUrl ? `<img class="px-icon" src="${iconUrl}" alt="${esc(name)}" />` : ''}
+              <img class="px-portrait" src="${spriteUrl}" alt="${esc(r.name)}" />
               <div style="min-width:0;">
-                <strong style="font-size:13px;">${esc(name)}</strong>
-                <div style="font-size:11px;color:#93c5fd;margin-top:2px;">${esc(statsText)}</div>
-                <div style="font-size:11px;color:var(--text-muted);margin-top:2px;">${esc(desc)}</div>
+                <strong style="font-size:13px;">${esc(r.name)}</strong>
+                <div style="font-size:11px;color:#93c5fd;margin-top:2px;">${esc(raceName)} · ${esc(jobDef.name)}</div>
+                <div style="font-size:11px;color:var(--text-muted);margin-top:2px;">${esc(r.bio)}</div>
               </div>
             </div>
             <div style="display:flex;flex-direction:column;align-items:flex-end;gap:4px;flex-shrink:0;">
-              <span class="badge badge-gold">${entry.price} G</span>
-              <button class="btn btn-gold" data-buy-idx="${idx}" style="padding:4px 10px;font-size:11px;" ${
+              <span class="badge badge-gold">${r.cost} G</span>
+              <button class="btn btn-gold" data-recruit-id="${esc(r.id)}" style="padding:4px 10px;font-size:11px;" ${
                 disabled ? 'disabled' : ''
-              }>${alreadyOwned ? '已擁有' : canAfford ? '購買' : '金幣不足'}</button>
+              }>${recruited ? '已入隊' : canAfford ? '招募' : '金幣不足'}</button>
             </div>
           </div>`;
-      })
-      .join('');
+      }).join('');
+    } else {
+      const entries = TAVERN_CATALOG.filter((e) => e.kind === this.tavernTab);
+      cardsHtml = entries
+        .map((entry, idx) => {
+          const canAfford = state.gold >= entry.price;
+          let name = entry.id;
+          let desc = '';
+          let statsText = '';
+          let iconUrl = '';
+          let alreadyOwned = false;
+
+          if (entry.kind === 'weapon' && WEAPONS[entry.id]) {
+            const w = WEAPONS[entry.id];
+            const wSkl = w.defaultSkillId ? SKILLS[w.defaultSkillId] : null;
+            name = w.name;
+            desc = wSkl ? `專屬技【${wSkl.name}】：${wSkl.description}` : w.description;
+            statsText = `攻擊+${w.atk} 魔攻+${w.mag} 射程 ${w.rangeMin}-${w.rangeMax}`;
+            iconUrl = getWeaponIconUrl(w.weaponType, w.colorHex);
+            alreadyOwned = state.ownedWeapons.includes(entry.id);
+          } else if (entry.kind === 'armor' && ARMORS[entry.id]) {
+            const a = ARMORS[entry.id];
+            const aSkl = SKILLS[a.armorSkillId];
+            name = a.name;
+            desc = aSkl ? `防具技【${aSkl.name}】：${aSkl.description}` : a.description;
+            statsText = `防禦+${a.def} 魔防+${a.mdef}${a.grantsFly ? ' · 賦予飛行' : ''}`;
+            iconUrl = getArmorIconUrl(entry.id);
+            alreadyOwned = state.ownedArmors.includes(entry.id);
+          } else if (entry.kind === 'item' && ITEMS[entry.id]) {
+            const itm = ITEMS[entry.id];
+            name = itm.name;
+            desc = itm.description;
+            statsText = `持有：${state.inventory[entry.id] ?? 0} 個`;
+            iconUrl = getItemIconUrl(entry.id);
+          }
+
+          const disabled = !canAfford || alreadyOwned;
+          return `
+            <div class="backpack-card" style="justify-content:space-between;">
+              <div class="icon-row" style="align-items:flex-start;flex:1;">
+                ${iconUrl ? `<img class="px-icon" src="${iconUrl}" alt="${esc(name)}" />` : ''}
+                <div style="min-width:0;">
+                  <strong style="font-size:13px;">${esc(name)}</strong>
+                  <div style="font-size:11px;color:#93c5fd;margin-top:2px;">${esc(statsText)}</div>
+                  <div style="font-size:11px;color:var(--text-muted);margin-top:2px;">${esc(desc)}</div>
+                </div>
+              </div>
+              <div style="display:flex;flex-direction:column;align-items:flex-end;gap:4px;flex-shrink:0;">
+                <span class="badge badge-gold">${entry.price} G</span>
+                <button class="btn btn-gold" data-buy-idx="${idx}" style="padding:4px 10px;font-size:11px;" ${
+                  disabled ? 'disabled' : ''
+                }>${alreadyOwned ? '已擁有' : canAfford ? '購買' : '金幣不足'}</button>
+              </div>
+            </div>`;
+        })
+        .join('');
+    }
 
     return `
-      <div class="modal-backdrop">
+      <div class="modal-backdrop" data-backdrop-close="tavern">
         <div class="panel tavern-modal">
-          <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;">
+          <div class="modal-header">
             <div>
-              <strong style="font-size:16px;color:var(--accent-gold);">🍺 銀秤星紋酒館 — 補給商店</strong>
+              <strong style="font-size:16px;color:var(--accent-gold);">🍺 銀秤星紋酒館</strong>
               <span class="badge badge-gold" style="margin-left:8px;">💰 ${state.gold} G</span>
             </div>
-            <div class="job-modal-tabs">
-              ${tabs
-                .map(
-                  (t) =>
-                    `<button class="btn ${this.tavernTab === t.id ? 'btn-gold' : ''}" data-tavern-tab="${t.id}">${t.label}</button>`
-                )
-                .join('')}
+            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+              <div class="job-modal-tabs" style="flex-wrap:wrap;">
+                ${tabs
+                  .map(
+                    (t) =>
+                      `<button class="btn ${this.tavernTab === t.id ? 'btn-gold' : ''}" data-tavern-tab="${t.id}">${t.label}</button>`
+                  )
+                  .join('')}
+              </div>
+              <button class="btn modal-close-x" id="btn-tavern-x" aria-label="關閉">✕</button>
             </div>
           </div>
-          <div class="backpack-grid">${cardsHtml}</div>
+          <div class="modal-body">
+            <div class="backpack-grid">${cardsHtml}</div>
+          </div>
           <div class="modal-actions">
             <button class="btn btn-gold" id="btn-tavern-close">離開酒館</button>
           </div>
@@ -1687,6 +1876,9 @@ export class TacticalHud {
 
     q('btn-rot-left')?.addEventListener('click', () => this.cb.onRotateLeft());
     q('btn-rot-right')?.addEventListener('click', () => this.cb.onRotateRight());
+    q('btn-zoom-in')?.addEventListener('click', () => this.cb.onZoomIn?.());
+    q('btn-zoom-out')?.addEventListener('click', () => this.cb.onZoomOut?.());
+    q('btn-speed-toggle')?.addEventListener('click', () => this.cb.onToggleSpeed?.());
     q('btn-mute')?.addEventListener('click', () => this.cb.onToggleMute());
     q('btn-title-mute')?.addEventListener('click', () => this.cb.onToggleMute());
     q('btn-start-battle')?.addEventListener('click', () => this.cb.onStartBattle());
@@ -1712,17 +1904,25 @@ export class TacticalHud {
       this.tavernOpen = true;
       if (this.lastCtx) this.render(this.lastCtx);
     });
-    q('btn-tavern-close')?.addEventListener('click', () => {
+    const closeTavern = () => {
       this.tavernOpen = false;
       if (this.lastCtx) this.render(this.lastCtx);
-    });
+    };
+    q('btn-tavern-close')?.addEventListener('click', closeTavern);
+    q('btn-tavern-x')?.addEventListener('click', closeTavern);
     this.root.querySelectorAll('[data-tavern-tab]').forEach((el) => {
       el.addEventListener('click', () => {
-        const tab = el.getAttribute('data-tavern-tab') as 'weapon' | 'armor' | 'item' | null;
+        const tab = el.getAttribute('data-tavern-tab') as 'weapon' | 'armor' | 'item' | 'recruit' | null;
         if (tab) {
           this.tavernTab = tab;
           if (this.lastCtx) this.render(this.lastCtx);
         }
+      });
+    });
+    this.root.querySelectorAll('[data-recruit-id]').forEach((el) => {
+      el.addEventListener('click', () => {
+        const rid = el.getAttribute('data-recruit-id');
+        if (rid) this.cb.onRecruitHero?.(rid);
       });
     });
     this.root.querySelectorAll('[data-buy-idx]').forEach((el) => {
@@ -1741,11 +1941,13 @@ export class TacticalHud {
     };
     q('btn-open-save')?.addEventListener('click', openSaveModal);
     q('btn-title-load')?.addEventListener('click', openSaveModal);
-    q('btn-save-close')?.addEventListener('click', () => {
+    const closeSave = () => {
       this.saveModalOpen = false;
       this.confirmDeleteSlot = null;
       if (this.lastCtx) this.render(this.lastCtx);
-    });
+    };
+    q('btn-save-close')?.addEventListener('click', closeSave);
+    q('btn-save-x')?.addEventListener('click', closeSave);
 
     this.root.querySelectorAll('[data-save-slot]').forEach((el) => {
       el.addEventListener('click', () => {
@@ -1784,10 +1986,12 @@ export class TacticalHud {
     };
     q('btn-open-compendium')?.addEventListener('click', openCompendium);
     q('btn-title-compendium')?.addEventListener('click', openCompendium);
-    q('btn-compendium-close')?.addEventListener('click', () => {
+    const closeCompendium = () => {
       this.compendiumOpen = false;
       if (this.lastCtx) this.render(this.lastCtx);
-    });
+    };
+    q('btn-compendium-close')?.addEventListener('click', closeCompendium);
+    q('btn-compendium-x')?.addEventListener('click', closeCompendium);
     this.root.querySelectorAll('[data-comp-tab]').forEach((el) => {
       el.addEventListener('click', () => {
         const tab = el.getAttribute('data-comp-tab') as typeof this.compendiumTab | null;
@@ -1804,10 +2008,12 @@ export class TacticalHud {
     };
     q('btn-open-backpack')?.addEventListener('click', openBackpack);
     q('btn-prep-backpack')?.addEventListener('click', openBackpack);
-    q('btn-backpack-close')?.addEventListener('click', () => {
+    const closeBackpack = () => {
       this.backpackOpen = false;
       if (this.lastCtx) this.render(this.lastCtx);
-    });
+    };
+    q('btn-backpack-close')?.addEventListener('click', closeBackpack);
+    q('btn-backpack-x')?.addEventListener('click', closeBackpack);
     this.root.querySelectorAll('[data-bp-tab]').forEach((el) => {
       el.addEventListener('click', () => {
         const tab = el.getAttribute('data-bp-tab') as 'all' | 'weapon' | 'armor' | 'item' | null;
@@ -1820,6 +2026,32 @@ export class TacticalHud {
 
     q('btn-dlg-next')?.addEventListener('click', () => this.cb.onDialogueNext());
     q('btn-dlg-skip')?.addEventListener('click', () => this.cb.onDialogueSkip());
+    q('btn-mid-dlg-next')?.addEventListener('click', () => this.cb.onMidDialogueNext?.());
+    q('btn-mid-dlg-skip')?.addEventListener('click', () => this.cb.onMidDialogueSkip?.());
+
+    // Backdrop tap-to-close for all closable modals
+    this.root.querySelectorAll('[data-backdrop-close]').forEach((backdrop) => {
+      backdrop.addEventListener('click', (e) => {
+        if (e.target !== backdrop) return;
+        const kind = backdrop.getAttribute('data-backdrop-close');
+        if (kind === 'tavern') this.tavernOpen = false;
+        else if (kind === 'save') {
+          this.saveModalOpen = false;
+          this.confirmDeleteSlot = null;
+        } else if (kind === 'compendium') this.compendiumOpen = false;
+        else if (kind === 'backpack') this.backpackOpen = false;
+        else if (kind === 'job') {
+          this.jobRingOpen = false;
+          this.jobRingPreviewJob = null;
+        }
+        if (this.lastCtx) this.render(this.lastCtx);
+      });
+    });
+
+    q('btn-toggle-prep-drawer')?.addEventListener('click', () => {
+      this.prepDrawerOpen = !this.prepDrawerOpen;
+      if (this.lastCtx) this.render(this.lastCtx);
+    });
 
     // Prep events
     this.root.querySelectorAll('[data-prep-unit]').forEach((el) => {
@@ -1851,11 +2083,13 @@ export class TacticalHud {
       if (this.lastCtx) this.render(this.lastCtx);
     });
 
-    q('btn-job-ring-cancel')?.addEventListener('click', () => {
+    const closeJobRing = () => {
       this.jobRingOpen = false;
       this.jobRingPreviewJob = null;
       if (this.lastCtx) this.render(this.lastCtx);
-    });
+    };
+    q('btn-job-ring-cancel')?.addEventListener('click', closeJobRing);
+    q('btn-job-ring-x')?.addEventListener('click', closeJobRing);
 
     q('btn-job-ring-confirm')?.addEventListener('click', () => {
       const targetJob = this.jobRingPreviewJob;
@@ -1882,6 +2116,18 @@ export class TacticalHud {
       const val = (e.target as HTMLSelectElement).value as JobId;
       if (selectedPrepId) this.cb.onPrepChangeJob(selectedPrepId, val);
     });
+    q('sel-subjob')?.addEventListener('change', (e) => {
+      const val = (e.target as HTMLSelectElement).value as JobId | '';
+      if (selectedPrepId) this.cb.onSetSubJob?.(selectedPrepId, val || undefined);
+    });
+    q('sel-reaction')?.addEventListener('change', (e) => {
+      const val = (e.target as HTMLSelectElement).value;
+      if (selectedPrepId) this.cb.onSetReaction?.(selectedPrepId, val || undefined);
+    });
+    q('sel-passive')?.addEventListener('change', (e) => {
+      const val = (e.target as HTMLSelectElement).value;
+      if (selectedPrepId) this.cb.onSetPassive?.(selectedPrepId, val || undefined);
+    });
     q('sel-weapon')?.addEventListener('change', (e) => {
       const val = (e.target as HTMLSelectElement).value;
       if (selectedPrepId && val) this.cb.onPrepChangeWeapon(selectedPrepId, val);
@@ -1903,6 +2149,7 @@ export class TacticalHud {
     q('btn-act-skill')?.addEventListener('click', () => this.cb.onSelectActionMode('skill'));
     q('btn-act-item')?.addEventListener('click', () => this.cb.onSelectActionMode('item'));
     q('btn-act-wait')?.addEventListener('click', () => this.cb.onSelectActionMode('facing'));
+    q('btn-undo-move')?.addEventListener('click', () => this.cb.onUndoMove?.());
     q('btn-cancel-mode')?.addEventListener('click', () => this.cb.onSelectActionMode('idle'));
     q('btn-cancel-performing')?.addEventListener('click', () => this.cb.onCancelPerforming?.());
 

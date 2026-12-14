@@ -32,12 +32,13 @@ html,
 body,
 #app {
   width: 100%;
-  height: 100%;
+  height: 100dvh;
   overflow: hidden;
   background: #140f0b;
   color: var(--text-main);
   font-family: "Noto Serif TC", "PMingLiU", Georgia, serif;
   user-select: none;
+  -webkit-tap-highlight-color: transparent;
 }
 
 #canvas-container {
@@ -49,6 +50,7 @@ body,
 #canvas-container canvas {
   position: relative;
   z-index: 1;
+  touch-action: none;
 }
 
 .stage-backdrop {
@@ -192,13 +194,14 @@ body,
 /* Top Bar */
 .top-bar {
   position: absolute;
-  top: 10px;
-  left: 10px;
-  right: 10px;
+  top: max(10px, env(safe-area-inset-top));
+  left: max(10px, env(safe-area-inset-left));
+  right: max(10px, env(safe-area-inset-right));
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  flex-wrap: wrap;
+  gap: 8px 12px;
   padding: 8px 14px;
 }
 
@@ -261,8 +264,8 @@ body,
 /* Bottom Left Unit Card */
 .unit-card {
   position: absolute;
-  bottom: 12px;
-  left: 12px;
+  bottom: max(12px, env(safe-area-inset-bottom));
+  left: max(12px, env(safe-area-inset-left));
   width: 288px;
   padding: 12px;
 }
@@ -333,8 +336,8 @@ body,
 /* Bottom Right Action Menu */
 .action-menu {
   position: absolute;
-  bottom: 12px;
-  right: 12px;
+  bottom: max(12px, env(safe-area-inset-bottom));
+  right: max(12px, env(safe-area-inset-right));
   width: 274px;
   padding: 12px;
   display: flex;
@@ -447,17 +450,22 @@ body,
 }
 
 /* Pre-battle Prep Overlay */
+.prep-mobile-toggle {
+  display: none;
+}
+
 .prep-sidebar-left {
   position: absolute;
-  top: 72px;
-  left: 10px;
-  bottom: 12px;
+  top: calc(72px + env(safe-area-inset-top));
+  left: max(10px, env(safe-area-inset-left));
+  bottom: max(12px, env(safe-area-inset-bottom));
   width: 256px;
   padding: 12px;
   display: flex;
   flex-direction: column;
   gap: 8px;
   overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
 }
 
 .prep-drag-hint {
@@ -474,15 +482,16 @@ body,
 
 .prep-sidebar-right {
   position: absolute;
-  top: 72px;
-  right: 10px;
-  bottom: 12px;
+  top: calc(72px + env(safe-area-inset-top));
+  right: max(10px, env(safe-area-inset-right));
+  bottom: max(12px, env(safe-area-inset-bottom));
   width: 344px;
   padding: 14px;
   display: flex;
   flex-direction: column;
   gap: 10px;
   overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
 }
 
 .party-slot {
@@ -538,11 +547,51 @@ body,
   position: absolute;
   inset: 0;
   z-index: 70;
+  padding:
+    max(12px, env(safe-area-inset-top))
+    max(12px, env(safe-area-inset-right))
+    max(12px, env(safe-area-inset-bottom))
+    max(12px, env(safe-area-inset-left));
   background: rgba(12, 9, 7, 0.78);
   display: flex;
   align-items: center;
   justify-content: center;
   pointer-events: auto;
+}
+
+.modal-header {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--border-iron);
+  background: var(--bg-walnut);
+}
+
+.modal-close-x {
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 18px;
+  line-height: 1;
+  flex-shrink: 0;
+}
+
+.modal-body {
+  max-height: calc(100dvh - 120px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
 }
 
 .modal-card {
@@ -609,10 +658,17 @@ body,
 /* FFT Isometric Job Selection Ring Modal */
 .job-ring-modal {
   width: min(760px, calc(100vw - 24px));
-  padding: 18px 20px;
+  max-height: calc(100dvh - 24px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+  padding: 16px 18px;
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 10px;
+}
+
+.job-tree-scroll {
+  overflow-x: auto;
+  overflow-y: hidden;
+  -webkit-overflow-scrolling: touch;
 }
 
 .job-ring-stage {
@@ -1102,11 +1158,11 @@ body,
 
 .tavern-modal {
   width: min(680px, calc(100vw - 24px));
-  max-height: calc(100vh - 40px);
-  padding: 18px 20px;
+  max-height: calc(100dvh - 24px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+  padding: 16px 18px;
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 10px;
   border-width: 2px;
 }
 
@@ -1118,17 +1174,27 @@ body,
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 72px 18px 18px;
+  padding:
+    calc(72px + env(safe-area-inset-top))
+    max(14px, env(safe-area-inset-right))
+    max(14px, env(safe-area-inset-bottom))
+    max(14px, env(safe-area-inset-left));
   background: radial-gradient(circle at center, rgba(36, 28, 22, 0.5) 0%, rgba(12, 9, 7, 0.9) 100%);
   pointer-events: auto;
 }
 
 .worldmap-panel {
   width: min(920px, 100%);
-  padding: 16px 20px;
+  max-height: 100%;
+  padding: 14px 16px;
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 10px;
+}
+
+.worldmap-scroll {
+  overflow: auto;
+  -webkit-overflow-scrolling: touch;
 }
 
 .worldmap-canvas {
@@ -1196,4 +1262,116 @@ body,
   border-style: dashed;
   cursor: not-allowed;
   background: rgba(196, 174, 138, 0.88);
+}
+
+/* iPhone 15 Pro Max & Mobile Responsive Layout */
+@media (max-width: 768px) {
+  .top-bar {
+    padding: 6px 10px;
+    gap: 6px;
+  }
+
+  .stage-title h1 {
+    font-size: 13px;
+  }
+
+  .ct-strip {
+    max-width: 100%;
+    order: 3;
+    flex-basis: 100%;
+  }
+
+  .camera-controls {
+    flex-wrap: wrap;
+    gap: 4px;
+  }
+
+  .camera-controls .btn {
+    padding: 4px 8px;
+    font-size: 11px;
+  }
+
+  /* Collapsible Pre-Battle Prep Bottom Drawer */
+  .prep-mobile-toggle {
+    display: inline-flex;
+    position: absolute;
+    bottom: max(10px, env(safe-area-inset-bottom));
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: 25;
+    padding: 8px 14px;
+    font-size: 12px;
+    white-space: nowrap;
+  }
+
+  .prep-sidebar-left,
+  .prep-sidebar-right {
+    display: none;
+  }
+
+  .prep-sidebar-left.drawer-open {
+    display: flex;
+    top: auto;
+    left: max(8px, env(safe-area-inset-left));
+    right: max(8px, env(safe-area-inset-right));
+    bottom: calc(52px + env(safe-area-inset-bottom));
+    width: auto;
+    max-height: 28dvh;
+    z-index: 24;
+  }
+
+  .prep-sidebar-right.drawer-open {
+    display: flex;
+    top: auto;
+    left: max(8px, env(safe-area-inset-left));
+    right: max(8px, env(safe-area-inset-right));
+    bottom: calc(52px + 29dvh + env(safe-area-inset-bottom));
+    width: auto;
+    max-height: 30dvh;
+    z-index: 24;
+  }
+
+  /* Battle HUD compact cards */
+  .unit-card {
+    width: calc(50% - 10px - env(safe-area-inset-left));
+    max-width: 240px;
+    max-height: 36dvh;
+    overflow-y: auto;
+    padding: 8px;
+    bottom: max(8px, env(safe-area-inset-bottom));
+    left: max(8px, env(safe-area-inset-left));
+  }
+
+  .action-menu {
+    width: calc(50% - 10px - env(safe-area-inset-right));
+    max-width: 240px;
+    max-height: 38dvh;
+    overflow-y: auto;
+    padding: 8px;
+    bottom: max(8px, env(safe-area-inset-bottom));
+    right: max(8px, env(safe-area-inset-right));
+  }
+
+  .target-preview {
+    bottom: auto;
+    top: calc(116px + env(safe-area-inset-top));
+    min-width: 220px;
+    max-width: calc(100vw - 24px);
+    padding: 6px 10px;
+  }
+
+  .job-tree-parchment,
+  .job-ring-stage {
+    min-width: 620px;
+  }
+
+  .worldmap-canvas {
+    min-width: 660px;
+    height: 340px;
+  }
+
+  .job-ring-nameplate {
+    flex-direction: column;
+    align-items: stretch;
+  }
 }

@@ -203,6 +203,13 @@ export class TacticalScene {
   private draggingUnit: { unitId: string; fromX: number; fromZ: number } | null = null;
   private suppressNextClick = false;
 
+  private panX = 0;
+  private panZ = 0;
+  private pinchStartDist = 0;
+  private pinchStartZoom = 1;
+  private touchPanLast: { x: number; y: number } | null = null;
+  private touchPanDist = 0;
+
   constructor(container: HTMLElement) {
     this.container = container;
     this.backdropEl = document.createElement('div');
@@ -286,14 +293,92 @@ export class TacticalScene {
 
   private bindEvents(): void {
     const dom = this.renderer.domElement;
+    dom.style.touchAction = 'none';
 
     dom.addEventListener('pointerdown', this.handlePointerDown);
     dom.addEventListener('pointermove', this.handlePointerMove);
     window.addEventListener('pointerup', this.handlePointerUp);
     dom.addEventListener('click', this.handleClick);
     dom.addEventListener('wheel', this.handleWheel, { passive: true });
+    dom.addEventListener('touchstart', this.handleTouchStart, { passive: false });
+    dom.addEventListener('touchmove', this.handleTouchMove, { passive: false });
+    dom.addEventListener('touchend', this.handleTouchEnd);
+    dom.addEventListener('touchcancel', this.handleTouchEnd);
     window.addEventListener('resize', this.handleResize);
   }
+
+  public zoomIn(): void {
+    this.zoomFactor = Math.min(2.2, this.zoomFactor + 0.18);
+    this.handleResize();
+  }
+
+  public zoomOut(): void {
+    this.zoomFactor = Math.max(0.55, this.zoomFactor - 0.18);
+    this.handleResize();
+  }
+
+  public resetCameraView(): void {
+    this.zoomFactor = 1;
+    this.panX = 0;
+    this.panZ = 0;
+    this.handleResize();
+    this.updateCameraTransform();
+  }
+
+  private getTouchDistance(t1: Touch, t2: Touch): number {
+    return Math.hypot(t1.clientX - t2.clientX, t1.clientY - t2.clientY);
+  }
+
+  private handleTouchStart = (e: TouchEvent): void => {
+    if (e.touches.length === 2) {
+      e.preventDefault();
+      this.pinchStartDist = this.getTouchDistance(e.touches[0], e.touches[1]);
+      this.pinchStartZoom = this.zoomFactor;
+      this.touchPanLast = null;
+    } else if (e.touches.length === 1) {
+      this.touchPanLast = { x: e.touches[0].clientX, y: e.touches[0].clientY };
+      this.touchPanDist = 0;
+    }
+  };
+
+  private handleTouchMove = (e: TouchEvent): void => {
+    if (e.touches.length === 2 && this.pinchStartDist > 0) {
+      e.preventDefault();
+      const dist = this.getTouchDistance(e.touches[0], e.touches[1]);
+      const ratio = dist / this.pinchStartDist;
+      this.zoomFactor = Math.max(0.55, Math.min(2.2, this.pinchStartZoom * ratio));
+      this.handleResize();
+      return;
+    }
+
+    if (e.touches.length === 1 && this.touchPanLast && !this.draggingUnit) {
+      const dx = e.touches[0].clientX - this.touchPanLast.x;
+      const dy = e.touches[0].clientY - this.touchPanLast.y;
+      this.touchPanDist += Math.hypot(dx, dy);
+      this.touchPanLast = { x: e.touches[0].clientX, y: e.touches[0].clientY };
+
+      if (this.touchPanDist > 8) {
+        e.preventDefault();
+        const panSpeed = 0.025 / this.zoomFactor;
+        const cosY = Math.cos(this.currentYaw);
+        const sinY = Math.sin(this.currentYaw);
+        const worldDx = (-dx * cosY - dy * sinY) * panSpeed;
+        const worldDz = (dx * sinY - dy * cosY) * panSpeed;
+        this.panX = Math.max(-10, Math.min(10, this.panX + worldDx));
+        this.panZ = Math.max(-10, Math.min(10, this.panZ + worldDz));
+        this.updateCameraTransform();
+      }
+    }
+  };
+
+  private handleTouchEnd = (): void => {
+    if (this.touchPanDist > 8) {
+      this.suppressNextClick = true;
+    }
+    this.pinchStartDist = 0;
+    this.touchPanLast = null;
+    this.touchPanDist = 0;
+  };
 
   public setPrepDragEnabled(enabled: boolean): void {
     this.prepDragEnabled = enabled;
@@ -318,7 +403,7 @@ export class TacticalScene {
 
   private handleWheel = (e: WheelEvent): void => {
     const delta = e.deltaY > 0 ? -0.08 : 0.08;
-    this.zoomFactor = Math.max(0.65, Math.min(1.65, this.zoomFactor + delta));
+    this.zoomFactor = Math.max(0.55, Math.min(2.2, this.zoomFactor + delta));
     this.handleResize();
   };
 
@@ -561,10 +646,10 @@ export class TacticalScene {
     const pitch = THREE.MathUtils.degToRad(CAMERA_PITCH_DEG);
     const horiz = Math.cos(pitch) * dist;
     const y = Math.sin(pitch) * dist + 1.5;
-    const x = Math.sin(this.currentYaw) * horiz;
-    const z = Math.cos(this.currentYaw) * horiz;
+    const x = this.panX + Math.sin(this.currentYaw) * horiz;
+    const z = this.panZ + Math.cos(this.currentYaw) * horiz;
     this.camera.position.set(x, y, z);
-    this.camera.lookAt(0, 1.0, 0);
+    this.camera.lookAt(this.panX, 1.0, this.panZ);
   }
 
   private gridToWorld(gx: number, gz: number): { x: number; z: number } {
@@ -1535,6 +1620,10 @@ export class TacticalScene {
     window.removeEventListener('pointerup', this.handlePointerUp);
     dom.removeEventListener('click', this.handleClick);
     dom.removeEventListener('wheel', this.handleWheel);
+    dom.removeEventListener('touchstart', this.handleTouchStart);
+    dom.removeEventListener('touchmove', this.handleTouchMove);
+    dom.removeEventListener('touchend', this.handleTouchEnd);
+    dom.removeEventListener('touchcancel', this.handleTouchEnd);
     window.removeEventListener('resize', this.handleResize);
     this.renderer.dispose();
   }

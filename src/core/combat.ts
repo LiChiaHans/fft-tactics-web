@@ -6,11 +6,14 @@ import {
   INITIAL_PARTY_PRESETS,
   ITEMS,
   JOBS,
+  PASSIVE_SKILLS,
   RACES,
   RACE_JOB_TREES,
+  REACTION_SKILLS,
   SKILLS,
   STAGES,
   STATUS_DEFS,
+  TAVERN_RECRUITS,
   WEAPONS,
   WORLD_MAP_NODES,
   canUnitFly,
@@ -138,7 +141,7 @@ export function cancelPerforming(unit: UnitState): boolean {
 
 export interface AvailableSkillInfo {
   skill: SkillDef;
-  source: 'innate' | 'weapon' | 'armor' | 'mastered';
+  source: 'innate' | 'subjob' | 'weapon' | 'armor' | 'mastered';
   currentCasts: number;
   requiredCasts: number;
   isMastered: boolean;
@@ -192,6 +195,9 @@ export function createInitialBattleState(stageIndex = 0): BattleState {
     ownedArmors: [...INITIAL_OWNED_ARMORS],
     completedStages: [],
     gold: 0,
+    moveUndoSnapshot: null,
+    recruitedIds: [],
+    triggeredMidDialogues: [],
   };
 }
 
@@ -248,7 +254,7 @@ export function loadStageIntoState(state: BattleState, stageIndex: number): Batt
   const existingPlayers = state.units.filter((u) => u.team === 'player');
   const resetPlayers: UnitState[] = existingPlayers.map((u, idx) => {
     const dep = stage.deploymentTiles[idx] ?? stage.deploymentTiles[0];
-    const freshStats = computeUnitStats(u.race, u.job, u.weaponId, u.armorId, undefined, u.level);
+    const freshStats = computeUnitStats(u.race, u.job, u.weaponId, u.armorId, undefined, u.level, u.passiveSkillId);
     return {
       ...u,
       x: dep.x,
@@ -256,6 +262,7 @@ export function loadStageIntoState(state: BattleState, stageIndex: number): Batt
       facing: 0,
       canFly: canUnitFly(u.race, u.subRace, u.armorId),
       stats: freshStats,
+      koCountdown: undefined,
       statuses: [],
       ct: 0,
       hasMoved: false,
@@ -272,6 +279,7 @@ export function loadStageIntoState(state: BattleState, stageIndex: number): Batt
     units: [...resetPlayers, ...spawnStageEnemies(stage)],
     activeUnitId: null,
     turnCount: 1,
+    moveUndoSnapshot: null,
   };
 }
 
@@ -458,8 +466,115 @@ export function switchUnitJob(state: BattleState, unitId: string, newJob: JobId)
       notice = `${unit.name} 轉職為「${JOBS[newJob].name}」，已卸下不相容武器。`;
     }
   }
-  unit.stats = computeUnitStats(unit.race, unit.job, unit.weaponId, unit.armorId, undefined, unit.level);
+  unit.stats = computeUnitStats(unit.race, unit.job, unit.weaponId, unit.armorId, undefined, unit.level, unit.passiveSkillId);
   return notice;
+}
+
+export function setUnitSubJob(state: BattleState, unitId: string, subJob: JobId | undefined): void {
+  const unit = state.units.find((u) => u.id === unitId);
+  if (!unit) return;
+  if (!subJob || subJob === unit.job) {
+    unit.subJob = undefined;
+    return;
+  }
+  if (getJobUnlockStatus(state, unit, subJob).unlocked) {
+    unit.subJob = subJob;
+  }
+}
+
+export function setUnitReaction(state: BattleState, unitId: string, reactionId: string | undefined): void {
+  const unit = state.units.find((u) => u.id === unitId);
+  if (!unit) return;
+  unit.reactionSkillId = reactionId && REACTION_SKILLS[reactionId] ? reactionId : undefined;
+}
+
+export function setUnitPassive(state: BattleState, unitId: string, passiveId: string | undefined): void {
+  const unit = state.units.find((u) => u.id === unitId);
+  if (!unit) return;
+  unit.passiveSkillId = passiveId && PASSIVE_SKILLS[passiveId] ? passiveId : undefined;
+  unit.stats = computeUnitStats(
+    unit.race,
+    unit.job,
+    unit.weaponId,
+    unit.armorId,
+    undefined,
+    unit.level,
+    unit.passiveSkillId
+  );
+}
+
+export function undoLastMove(state: BattleState, unitId: string): boolean {
+  const snap = state.moveUndoSnapshot;
+  if (!snap || snap.unitId !== unitId) return false;
+  const unit = state.units.find((u) => u.id === unitId);
+  if (!unit || !unit.alive || !unit.hasMoved || unit.hasActed) return false;
+
+  unit.x = snap.x;
+  unit.z = snap.z;
+  unit.facing = snap.facing;
+  unit.hasMoved = false;
+  state.moveUndoSnapshot = null;
+  return true;
+}
+
+export function recruitHeroFromTavern(
+  state: BattleState,
+  recruitId: string
+): { ok: boolean; message: string } {
+  const def = TAVERN_RECRUITS.find((r) => r.id === recruitId);
+  if (!def) return { ok: false, message: '無效的招募對象。' };
+  if (state.recruitedIds.includes(recruitId)) {
+    return { ok: false, message: `「${def.name}」已在隊伍中！` };
+  }
+  if (state.gold < def.cost) {
+    return { ok: false, message: `金幣不足（需要 ${def.cost} G）！` };
+  }
+  state.gold -= def.cost;
+  state.recruitedIds.push(recruitId);
+
+  const stage = state.map;
+  const occupied = new Set(state.units.filter((u) => u.team === 'player').map((u) => `${u.x},${u.z}`));
+  const freeDep =
+    stage.deploymentTiles.find((d) => !occupied.has(`${d.x},${d.z}`)) ??
+    stage.deploymentTiles[0] ?? { x: 0, z: 0 };
+
+  state.units.push({
+    id: def.id,
+    name: def.name,
+    team: 'player',
+    race: def.race,
+    subRace: def.subRace,
+    job: def.startingJob,
+    startingJob: def.startingJob,
+    jobLevels: { [def.startingJob]: 1 },
+    jobJp: { [def.startingJob]: 0 },
+    level: 1,
+    exp: 0,
+    nextLevelExp: 100,
+    x: freeDep.x,
+    z: freeDep.z,
+    facing: 0,
+    canFly: canUnitFly(def.race, def.subRace, ''),
+    stats: computeUnitStats(def.race, def.startingJob, '', '', undefined, 1),
+    weaponId: '',
+    armorId: '',
+    skillUsage: {},
+    masteredSkills: [],
+    statuses: [],
+    ct: 0,
+    hasMoved: false,
+    hasActed: false,
+    alive: true,
+  });
+
+  return { ok: true, message: `成功招募「${def.name}」加入隊伍！` };
+}
+
+export function getEffectiveMpCost(unit: UnitState, skill: SkillDef): number {
+  if (unit.passiveSkillId === 'pas_mp_saver' && skill.mpCost > 0) {
+    return Math.max(1, Math.floor(skill.mpCost * 0.75));
+  }
+  return skill.mpCost;
 }
 
 export function equipWeapon(state: BattleState, unitId: string, weaponId: string): boolean {
@@ -467,14 +582,14 @@ export function equipWeapon(state: BattleState, unitId: string, weaponId: string
   if (!unit) return false;
   if (weaponId === '') {
     unit.weaponId = '';
-    unit.stats = computeUnitStats(unit.race, unit.job, unit.weaponId, unit.armorId, undefined, unit.level);
+    unit.stats = computeUnitStats(unit.race, unit.job, unit.weaponId, unit.armorId, undefined, unit.level, unit.passiveSkillId);
     return true;
   }
   const wpn = WEAPONS[weaponId];
   if (!wpn || !wpn.allowedJobs.includes(unit.job)) return false;
 
   unit.weaponId = weaponId;
-  unit.stats = computeUnitStats(unit.race, unit.job, unit.weaponId, unit.armorId, undefined, unit.level);
+  unit.stats = computeUnitStats(unit.race, unit.job, unit.weaponId, unit.armorId, undefined, unit.level, unit.passiveSkillId);
   return true;
 }
 
@@ -488,14 +603,14 @@ export function equipArmor(state: BattleState, unitId: string, armorId: string):
   if (armorId === '') {
     unit.armorId = '';
     unit.canFly = canUnitFly(unit.race, unit.subRace, unit.armorId);
-    unit.stats = computeUnitStats(unit.race, unit.job, unit.weaponId, unit.armorId, undefined, unit.level);
+    unit.stats = computeUnitStats(unit.race, unit.job, unit.weaponId, unit.armorId, undefined, unit.level, unit.passiveSkillId);
     return true;
   }
   if (!ARMORS[armorId]) return false;
 
   unit.armorId = armorId;
   unit.canFly = canUnitFly(unit.race, unit.subRace, unit.armorId);
-  unit.stats = computeUnitStats(unit.race, unit.job, unit.weaponId, unit.armorId, undefined, unit.level);
+  unit.stats = computeUnitStats(unit.race, unit.job, unit.weaponId, unit.armorId, undefined, unit.level, unit.passiveSkillId);
   return true;
 }
 
@@ -559,7 +674,22 @@ export function getAvailableSkills(unit: UnitState): AvailableSkillInfo[] {
     pushSkill(jobDef.innateSkillId, 'innate');
   }
 
-  // 2. 武器 × 職業解鎖技
+  // 2. 副職業技能（依該副職業等級解鎖）
+  if (unit.subJob && unit.subJob !== unit.job) {
+    const subLv = unit.jobLevels[unit.subJob] ?? 1;
+    const subDef = JOBS[unit.subJob];
+    if (subDef?.jobSkills?.length) {
+      for (const entry of subDef.jobSkills) {
+        if (subLv >= entry.level) {
+          pushSkill(entry.skillId, 'subjob');
+        }
+      }
+    } else if (subDef) {
+      pushSkill(subDef.innateSkillId, 'subjob');
+    }
+  }
+
+  // 3. 武器 × 職業解鎖技
   const wpn = unit.weaponId ? WEAPONS[unit.weaponId] : undefined;
   const weaponSkillId = wpn?.jobSkillMap[unit.job] ?? wpn?.defaultSkillId;
   if (weaponSkillId) {
@@ -664,6 +794,18 @@ export function advanceTurn(state: BattleState): GameEvent[] {
       active.hasMoved = false;
       active.hasActed = false;
       state.activeUnitId = active.id;
+      state.moveUndoSnapshot = null;
+
+      // 倒數中的玩家單位每回合倒數 -1
+      for (const u of state.units) {
+        if (u.team === 'player' && !u.alive && (u.koCountdown ?? 0) > 0) {
+          u.koCountdown = (u.koCountdown ?? 0) - 1;
+          if (u.koCountdown <= 0) {
+            u.koCountdown = undefined;
+            events.push({ type: 'status', unitId: u.id, x: u.x, z: u.z, text: `${u.name} 結晶消散`, color: '#94a3b8' });
+          }
+        }
+      }
 
       // Turn-start status ticks
       if (hasStatus(active, 'regen') && active.race !== 'automaton') {
@@ -869,13 +1011,14 @@ function recordDamageContribution(target: UnitState, attacker: UnitState, dmg: n
 
 function grantUnitExp(unit: UnitState, amount: number, events: GameEvent[]): void {
   if (unit.team !== 'player' || !unit.alive || amount <= 0) return;
-  unit.exp += amount;
+  const finalAmount = unit.passiveSkillId === 'pas_exp_up' ? Math.round(amount * 1.3) : amount;
+  unit.exp += finalAmount;
   events.push({
     type: 'status',
     unitId: unit.id,
     x: unit.x,
     z: unit.z,
-    text: `+${amount} EXP`,
+    text: `+${finalAmount} EXP`,
     color: '#93c5fd',
   });
 
@@ -896,7 +1039,8 @@ function grantUnitExp(unit: UnitState, amount: number, events: GameEvent[]): voi
       unit.weaponId,
       unit.armorId,
       { hpRatio, mpRatio },
-      unit.level
+      unit.level,
+      unit.passiveSkillId
     );
     events.push({
       type: 'skill_mastered',
@@ -999,9 +1143,158 @@ function awardExpAndDrops(
   }
 }
 
+function handleUnitZeroHp(
+  state: BattleState,
+  target: UnitState,
+  attacker: UnitState,
+  events: GameEvent[]
+): void {
+  target.alive = false;
+  if (target.team === 'player') {
+    target.koCountdown = 3;
+    events.push({
+      type: 'defeat',
+      unitId: target.id,
+      x: target.x,
+      z: target.z,
+      text: `${target.name} 倒下（倒數3回合）`,
+      color: '#e53e3e',
+    });
+  } else {
+    events.push({
+      type: 'defeat',
+      unitId: target.id,
+      x: target.x,
+      z: target.z,
+      text: `${target.name} 倒下！`,
+      color: '#e53e3e',
+    });
+    awardExpAndDrops(state, attacker, target, events);
+  }
+}
+
+function applyDamageWithReactions(
+  state: BattleState,
+  attacker: UnitState,
+  target: UnitState,
+  rawDmg: number,
+  isMelee: boolean,
+  events: GameEvent[],
+  labelSuffix = ''
+): number {
+  let finalDmg = rawDmg;
+
+  // Reaction: MP Shield
+  if (target.reactionSkillId === 'rx_mp_shield' && target.stats.mp > 0 && finalDmg > 0) {
+    const maxAbsorb = Math.round(finalDmg * 0.35);
+    const mpNeeded = Math.ceil(maxAbsorb / 2);
+    const mpUsed = Math.min(target.stats.mp, mpNeeded);
+    const absorbed = Math.min(finalDmg - 1, mpUsed * 2);
+    if (absorbed > 0) {
+      target.stats.mp -= mpUsed;
+      finalDmg -= absorbed;
+      events.push({
+        type: 'status',
+        unitId: target.id,
+        x: target.x,
+        z: target.z,
+        text: `魔盾吸收 -${absorbed}`,
+        color: '#60a5fa',
+      });
+    }
+  }
+
+  target.stats.hp = Math.max(0, target.stats.hp - finalDmg);
+  recordDamageContribution(target, attacker, finalDmg);
+
+  events.push({
+    type: 'damage',
+    unitId: target.id,
+    x: target.x,
+    z: target.z,
+    text: `-${finalDmg}${labelSuffix}`,
+    color: labelSuffix.includes('背刺') ? '#f6e05e' : '#fc8181',
+  });
+
+  if (target.stats.hp <= 0) {
+    handleUnitZeroHp(state, target, attacker, events);
+    return finalDmg;
+  }
+
+  // Trigger living target reactions
+  if (target.reactionSkillId === 'rx_counter' && isMelee && attacker.alive && manhattan(target, attacker) <= 1) {
+    const counterDmg = Math.max(4, Math.round(target.stats.atk * 0.65));
+    attacker.stats.hp = Math.max(0, attacker.stats.hp - counterDmg);
+    events.push({
+      type: 'damage',
+      unitId: attacker.id,
+      x: attacker.x,
+      z: attacker.z,
+      text: `反擊 -${counterDmg}`,
+      color: '#f59e0b',
+    });
+    if (attacker.stats.hp <= 0) {
+      handleUnitZeroHp(state, attacker, target, events);
+    }
+  } else if (target.reactionSkillId === 'rx_auto_potion' && target.stats.hp < target.stats.maxHp * 0.5) {
+    const potId = target.race === 'automaton' ? 'itm_repair_core' : 'itm_hp_potion';
+    if ((state.inventory[potId] ?? 0) > 0) {
+      state.inventory[potId] -= 1;
+      const healAmt = ITEMS[potId]?.power ?? 80;
+      target.stats.hp = Math.min(target.stats.maxHp, target.stats.hp + healAmt);
+      events.push({
+        type: 'heal',
+        unitId: target.id,
+        x: target.x,
+        z: target.z,
+        text: `自動喝水 +${healAmt}`,
+        color: '#4ade80',
+      });
+    }
+  } else if (target.reactionSkillId === 'rx_astral_pulse') {
+    const adjEnemies = state.units.filter(
+      (u) => u.alive && u.team !== target.team && manhattan(target, u) <= 1
+    );
+    for (const opp of adjEnemies) {
+      opp.stats.hp = Math.max(0, opp.stats.hp - 18);
+      events.push({
+        type: 'damage',
+        unitId: opp.id,
+        x: opp.x,
+        z: opp.z,
+        text: `回震 -18`,
+        color: '#a855f7',
+      });
+      if (opp.stats.hp <= 0) {
+        handleUnitZeroHp(state, opp, target, events);
+      }
+    }
+  }
+
+  return finalDmg;
+}
+
+function checkMidBattleDialogue(state: BattleState, events: GameEvent[]): void {
+  const mb = state.map.midBattleDialogue;
+  if (!mb || state.triggeredMidDialogues.includes(state.map.id)) return;
+  const bossId = state.map.enemies[0]?.id;
+  const boss = state.units.find((u) => u.id === bossId && u.alive);
+  if (!boss) return;
+  if (boss.stats.hp / Math.max(1, boss.stats.maxHp) <= mb.triggerHpPct) {
+    state.triggeredMidDialogues.push(state.map.id);
+    events.push({ type: 'phase_change', text: 'MID_BATTLE_DIALOGUE' });
+  }
+}
+
 export function executeMove(state: BattleState, unitId: string, toX: number, toZ: number): void {
   const unit = state.units.find((u) => u.id === unitId);
   if (!unit || !unit.alive || unit.hasMoved || !canUnitMove(unit)) return;
+  state.moveUndoSnapshot = {
+    unitId: unit.id,
+    x: unit.x,
+    z: unit.z,
+    facing: unit.facing,
+  };
   unit.facing = computeFacingToward(unit.x, unit.z, toX, toZ, unit.facing);
   unit.x = toX;
   unit.z = toZ;
@@ -1016,6 +1309,7 @@ export function executeBasicAttack(state: BattleState, attackerId: string, targe
 
   attacker.facing = computeFacingToward(attacker.x, attacker.z, target.x, target.z, attacker.facing);
   attacker.hasActed = true;
+  state.moveUndoSnapshot = null;
 
   if (hasStatus(attacker, 'blind') && Math.random() < 0.5) {
     events.push({
@@ -1030,33 +1324,29 @@ export function executeBasicAttack(state: BattleState, attackerId: string, targe
   }
 
   const preview = previewAction(state, attacker, target);
-  target.stats.hp = Math.max(0, target.stats.hp - preview.expectedAmount);
-  recordDamageContribution(target, attacker, preview.expectedAmount);
+  const wpn = attacker.weaponId ? WEAPONS[attacker.weaponId] : undefined;
+  const isMelee = !wpn || wpn.rangeMax <= 1;
+  applyDamageWithReactions(
+    state,
+    attacker,
+    target,
+    preview.expectedAmount,
+    isMelee,
+    events,
+    preview.facingRelation === 'back' ? ' 背刺!' : ''
+  );
 
-  events.push({
-    type: 'damage',
-    unitId: target.id,
-    x: target.x,
-    z: target.z,
-    text: `-${preview.expectedAmount}${preview.facingRelation === 'back' ? ' 背刺!' : ''}`,
-    color: preview.facingRelation === 'back' ? '#f6e05e' : '#fc8181',
-  });
-
-  if (removeStatus(target, 'sleep')) {
-    events.push({ type: 'status', unitId: target.id, x: target.x, z: target.z, text: '驚醒！', color: '#fde047' });
-  }
-  if (removeStatus(target, 'charm')) {
-    events.push({ type: 'status', unitId: target.id, x: target.x, z: target.z, text: '清醒！', color: '#60a5fa' });
+  if (target.alive) {
+    if (removeStatus(target, 'sleep')) {
+      events.push({ type: 'status', unitId: target.id, x: target.x, z: target.z, text: '驚醒！', color: '#fde047' });
+    }
+    if (removeStatus(target, 'charm')) {
+      events.push({ type: 'status', unitId: target.id, x: target.x, z: target.z, text: '清醒！', color: '#60a5fa' });
+    }
   }
 
-  let killed = false;
-  if (target.stats.hp <= 0) {
-    target.alive = false;
-    killed = true;
-    events.push({ type: 'defeat', unitId: target.id, x: target.x, z: target.z, text: `${target.name} 倒下！`, color: '#e53e3e' });
-    awardExpAndDrops(state, attacker, target, events);
-  }
-  grantJobJp(state, attacker, killed ? 80 : 50, events);
+  grantJobJp(state, attacker, !target.alive ? 80 : 50, events);
+  checkMidBattleDialogue(state, events);
   checkBattleOutcome(state, events);
   return events;
 }
@@ -1071,12 +1361,15 @@ export function executeSkill(
   const events: GameEvent[] = [];
   const caster = state.units.find((u) => u.id === casterId);
   const skill = SKILLS[skillId];
-  if (!caster || !skill || caster.hasActed || caster.stats.mp < skill.mpCost || !canUnitCastSkill(caster, skill)) {
+  if (!caster || !skill) return events;
+  const mpCost = getEffectiveMpCost(caster, skill);
+  if (caster.hasActed || caster.stats.mp < mpCost || !canUnitCastSkill(caster, skill)) {
     return events;
   }
 
-  caster.stats.mp -= skill.mpCost;
+  caster.stats.mp -= mpCost;
   caster.hasActed = true;
+  state.moveUndoSnapshot = null;
   if (centerX !== caster.x || centerZ !== caster.z) {
     caster.facing = computeFacingToward(caster.x, caster.z, centerX, centerZ, caster.facing);
   }
@@ -1084,18 +1377,31 @@ export function executeSkill(
   const isCharmed = hasStatus(caster, 'charm');
   const effectiveTeam = isCharmed ? (caster.team === 'player' ? 'enemy' : 'player') : caster.team;
 
-  // 收集 AoE 範圍內的所有合法目標
+  // 收集 AoE 範圍內的所有合法目標（若技能可復活，包含倒數中的友軍）
   const targets = state.units.filter((u) => {
-    if (!u.alive) return false;
     if (manhattan({ x: u.x, z: u.z }, { x: centerX, z: centerZ }) > skill.aoeRadius) return false;
+    if (skill.revivesKo) {
+      return u.team === effectiveTeam && ((!u.alive && (u.koCountdown ?? 0) > 0) || u.alive);
+    }
+    if (!u.alive) return false;
     if (skill.targetType === 'enemy') return u.team !== effectiveTeam;
     if (skill.targetType === 'ally') return u.team === effectiveTeam;
     return u.id === caster.id;
   });
 
   let validMasteryTrigger = false;
+  const hitUnitIds = new Set<string>();
 
   for (const tgt of targets) {
+    if (skill.revivesKo && !tgt.alive && (tgt.koCountdown ?? 0) > 0) {
+      tgt.alive = true;
+      tgt.koCountdown = undefined;
+      const revHp = Math.max(1, Math.round(tgt.stats.maxHp * skill.power));
+      tgt.stats.hp = revHp;
+      validMasteryTrigger = true;
+      events.push({ type: 'heal', unitId: tgt.id, x: tgt.x, z: tgt.z, text: `復活 +${revHp}`, color: '#fde047' });
+      continue;
+    }
     const preview = previewAction(state, caster, tgt, skillId);
     if (preview.isBlocked) {
       events.push({ type: 'miss', unitId: tgt.id, x: tgt.x, z: tgt.z, text: '無效 (機晶族)', color: '#a0aec0' });
@@ -1167,48 +1473,114 @@ export function executeSkill(
         }
       }
     } else {
-      tgt.stats.hp = Math.max(0, tgt.stats.hp - preview.expectedAmount);
-      recordDamageContribution(tgt, caster, preview.expectedAmount);
+      hitUnitIds.add(tgt.id);
       validMasteryTrigger = true;
-      events.push({
-        type: 'damage',
-        unitId: tgt.id,
-        x: tgt.x,
-        z: tgt.z,
-        text: `-${preview.expectedAmount}${preview.facingRelation === 'back' ? ' 背刺!' : ''}`,
-        color: '#fc8181',
-      });
-      if (skill.damageType === 'physical') {
-        if (removeStatus(tgt, 'sleep')) {
-          events.push({ type: 'status', unitId: tgt.id, x: tgt.x, z: tgt.z, text: '驚醒！', color: '#fde047' });
+      const isMelee = skill.rangeMax <= 1 && skill.damageType === 'physical';
+      applyDamageWithReactions(
+        state,
+        caster,
+        tgt,
+        preview.expectedAmount,
+        isMelee,
+        events,
+        preview.facingRelation === 'back' ? ' 背刺!' : ''
+      );
+
+      if (tgt.alive) {
+        if (skill.damageType === 'physical') {
+          if (removeStatus(tgt, 'sleep')) {
+            events.push({ type: 'status', unitId: tgt.id, x: tgt.x, z: tgt.z, text: '驚醒！', color: '#fde047' });
+          }
+          if (removeStatus(tgt, 'charm')) {
+            events.push({ type: 'status', unitId: tgt.id, x: tgt.x, z: tgt.z, text: '清醒！', color: '#60a5fa' });
+          }
         }
-        if (removeStatus(tgt, 'charm')) {
-          events.push({ type: 'status', unitId: tgt.id, x: tgt.x, z: tgt.z, text: '清醒！', color: '#60a5fa' });
+        if (skill.statusEffect) {
+          const chance = skill.statusChance ?? 1.0;
+          if (Math.random() <= chance) {
+            const res = applyStatus(tgt, skill.statusEffect);
+            if (res.applied) {
+              events.push({
+                type: 'status',
+                unitId: tgt.id,
+                x: tgt.x,
+                z: tgt.z,
+                text: `+${STATUS_DEFS[skill.statusEffect].name}`,
+                color: STATUS_DEFS[skill.statusEffect].colorHex,
+              });
+              if (res.brokePerforming) {
+                events.push({ type: 'status', unitId: tgt.id, x: tgt.x, z: tgt.z, text: '演奏中斷！', color: '#f87171' });
+              }
+            }
+          }
         }
-      }
-      if (skill.statusEffect && tgt.stats.hp > 0) {
-        const chance = skill.statusChance ?? 1.0;
-        if (Math.random() <= chance) {
-          const res = applyStatus(tgt, skill.statusEffect);
-          if (res.applied) {
-            events.push({
-              type: 'status',
-              unitId: tgt.id,
-              x: tgt.x,
-              z: tgt.z,
-              text: `+${STATUS_DEFS[skill.statusEffect].name}`,
-              color: STATUS_DEFS[skill.statusEffect].colorHex,
-            });
-            if (res.brokePerforming) {
-              events.push({ type: 'status', unitId: tgt.id, x: tgt.x, z: tgt.z, text: '演奏中斷！', color: '#f87171' });
+
+        // Knockback Wall-Slam
+        if (skill.knockback) {
+          const dx = Math.sign(tgt.x - caster.x);
+          const dz = Math.sign(tgt.z - caster.z);
+          if (dx !== 0 || dz !== 0) {
+            const nx = tgt.x + dx;
+            const nz = tgt.z + dz;
+            const curTile = getTile(state.map, tgt.x, tgt.z);
+            const nextTile = getTile(state.map, nx, nz);
+            const occ = getUnitAt(state.units, nx, nz);
+            if (
+              !nextTile ||
+              !nextTile.walkable ||
+              (curTile && nextTile.height > curTile.height + 1) ||
+              occ
+            ) {
+              const slamDmg = Math.max(8, Math.round(tgt.stats.maxHp * 0.15));
+              tgt.stats.hp = Math.max(0, tgt.stats.hp - slamDmg);
+              recordDamageContribution(tgt, caster, slamDmg);
+              events.push({
+                type: 'damage',
+                unitId: tgt.id,
+                x: tgt.x,
+                z: tgt.z,
+                text: `撞牆 -${slamDmg}`,
+                color: '#f97316',
+              });
+              if (tgt.stats.hp <= 0) {
+                handleUnitZeroHp(state, tgt, caster, events);
+              }
+            } else {
+              tgt.x = nx;
+              tgt.z = nz;
+              events.push({ type: 'status', unitId: tgt.id, x: nx, z: nz, text: '擊退!', color: '#fbbf24' });
             }
           }
         }
       }
-      if (tgt.stats.hp <= 0) {
-        tgt.alive = false;
-        events.push({ type: 'defeat', unitId: tgt.id, x: tgt.x, z: tgt.z, text: `${tgt.name} 倒下！`, color: '#e53e3e' });
-        awardExpAndDrops(state, caster, tgt, events);
+
+      // Water Electro-Conduction
+      if (skill.element === 'lightning') {
+        const tgtTile = getTile(state.map, tgt.x, tgt.z);
+        if (tgtTile?.terrain === 'water') {
+          const chainDmg = Math.max(5, Math.round(preview.expectedAmount * 0.5));
+          const waterNeighbors = state.units.filter((u) => {
+            if (!u.alive || hitUnitIds.has(u.id)) return false;
+            if (manhattan({ x: u.x, z: u.z }, { x: tgt.x, z: tgt.z }) !== 1) return false;
+            return getTile(state.map, u.x, u.z)?.terrain === 'water';
+          });
+          for (const wn of waterNeighbors) {
+            hitUnitIds.add(wn.id);
+            wn.stats.hp = Math.max(0, wn.stats.hp - chainDmg);
+            recordDamageContribution(wn, caster, chainDmg);
+            events.push({
+              type: 'damage',
+              unitId: wn.id,
+              x: wn.x,
+              z: wn.z,
+              text: `水中感電 -${chainDmg}`,
+              color: '#38bdf8',
+            });
+            if (wn.stats.hp <= 0) {
+              handleUnitZeroHp(state, wn, caster, events);
+            }
+          }
+        }
       }
     }
   }
@@ -1246,6 +1618,7 @@ export function executeSkill(
   }
 
   grantJobJp(state, caster, 80, events);
+  checkMidBattleDialogue(state, events);
   checkBattleOutcome(state, events);
   return events;
 }
@@ -1259,14 +1632,29 @@ export function executeItem(
 ): GameEvent[] {
   const events: GameEvent[] = [];
   const user = state.units.find((u) => u.id === userId);
-  const target = getUnitAt(state.units, targetX, targetZ);
   const item = ITEMS[itemId];
+  const target =
+    item?.effectType === 'revive'
+      ? state.units.find((u) => u.x === targetX && u.z === targetZ && !u.alive && (u.koCountdown ?? 0) > 0) ??
+        getUnitAt(state.units, targetX, targetZ)
+      : getUnitAt(state.units, targetX, targetZ);
   if (!user || !target || !item || user.hasActed || !canUnitAct(user) || (state.inventory[itemId] ?? 0) <= 0) return events;
 
   state.inventory[itemId] -= 1;
   user.hasActed = true;
+  state.moveUndoSnapshot = null;
 
-  if (item.effectType === 'heal_hp') {
+  if (item.effectType === 'revive') {
+    if (!target.alive && (target.koCountdown ?? 0) > 0) {
+      target.alive = true;
+      target.koCountdown = undefined;
+      const revHp = Math.max(1, Math.round((target.stats.maxHp * item.power) / 100));
+      target.stats.hp = revHp;
+      events.push({ type: 'heal', unitId: target.id, x: target.x, z: target.z, text: `復活 +${revHp}`, color: '#fde047' });
+    } else {
+      events.push({ type: 'miss', unitId: target.id, x: target.x, z: target.z, text: '目標未倒下', color: '#94a3b8' });
+    }
+  } else if (item.effectType === 'heal_hp') {
     if (target.race === 'automaton') {
       events.push({ type: 'miss', unitId: target.id, x: target.x, z: target.z, text: '機晶族無效！需修復核心', color: '#a0aec0' });
     } else {
@@ -1306,6 +1694,7 @@ export function endUnitTurn(state: BattleState, unitId: string, facing?: Facing)
   if (unit && facing !== undefined) {
     unit.facing = facing;
   }
+  state.moveUndoSnapshot = null;
   state.turnCount += 1;
   return advanceTurn(state);
 }
@@ -1360,6 +1749,8 @@ function buildSavePayload(state: BattleState, slotId = 0) {
     stageIndex: state.stageIndex,
     phase: effectivePhase,
     completedStages: state.completedStages,
+    recruitedIds: state.recruitedIds,
+    triggeredMidDialogues: state.triggeredMidDialogues,
     gold: state.gold,
     inventory: state.inventory,
     ownedWeapons: state.ownedWeapons,
@@ -1368,6 +1759,9 @@ function buildSavePayload(state: BattleState, slotId = 0) {
       id: u.id,
       job: u.job,
       startingJob: u.startingJob,
+      subJob: u.subJob,
+      reactionSkillId: u.reactionSkillId,
+      passiveSkillId: u.passiveSkillId,
       jobLevels: u.jobLevels,
       jobJp: u.jobJp,
       level: u.level,
@@ -1434,6 +1828,43 @@ export function loadFromSlot(slotId: number): BattleState | null {
       next.phase = 'prep';
     }
     next.completedStages = Array.isArray(data.completedStages) ? data.completedStages : [];
+    next.recruitedIds = Array.isArray(data.recruitedIds) ? data.recruitedIds : [];
+    next.triggeredMidDialogues = Array.isArray(data.triggeredMidDialogues) ? data.triggeredMidDialogues : [];
+    for (const rId of next.recruitedIds) {
+      if (!next.units.some((u) => u.id === rId)) {
+        const def = TAVERN_RECRUITS.find((r) => r.id === rId);
+        if (def) {
+          next.units.push({
+            id: def.id,
+            name: def.name,
+            team: 'player',
+            race: def.race,
+            subRace: def.subRace,
+            job: def.startingJob,
+            startingJob: def.startingJob,
+            jobLevels: { [def.startingJob]: 1 },
+            jobJp: { [def.startingJob]: 0 },
+            level: 1,
+            exp: 0,
+            nextLevelExp: 100,
+            x: 0,
+            z: 0,
+            facing: 0,
+            canFly: canUnitFly(def.race, def.subRace, ''),
+            stats: computeUnitStats(def.race, def.startingJob, '', '', undefined, 1),
+            weaponId: '',
+            armorId: '',
+            skillUsage: {},
+            masteredSkills: [],
+            statuses: [],
+            ct: 0,
+            hasMoved: false,
+            hasActed: false,
+            alive: true,
+          });
+        }
+      }
+    }
     next.gold = typeof data.gold === 'number' ? data.gold : 0;
     next.inventory = data.inventory ?? {};
     next.ownedWeapons = data.ownedWeapons ?? [];
@@ -1445,6 +1876,9 @@ export function loadFromSlot(slotId: number): BattleState | null {
       if (!unit) continue;
       unit.job = (sp.job as JobId) ?? unit.job;
       unit.startingJob = (sp.startingJob as JobId) ?? unit.startingJob;
+      unit.subJob = (sp.subJob as JobId | undefined) ?? undefined;
+      unit.reactionSkillId = (sp.reactionSkillId as string | undefined) ?? undefined;
+      unit.passiveSkillId = (sp.passiveSkillId as string | undefined) ?? undefined;
       unit.jobLevels = (sp.jobLevels as Partial<Record<JobId, number>>) ?? { [unit.job]: 1 };
       unit.jobJp = (sp.jobJp as Partial<Record<JobId, number>>) ?? { [unit.job]: 0 };
       unit.level = typeof sp.level === 'number' ? sp.level : 1;
@@ -1455,7 +1889,7 @@ export function loadFromSlot(slotId: number): BattleState | null {
       unit.skillUsage = (sp.skillUsage as Record<string, number>) ?? {};
       unit.masteredSkills = (sp.masteredSkills as string[]) ?? [];
       unit.canFly = canUnitFly(unit.race, unit.subRace, unit.armorId);
-      unit.stats = computeUnitStats(unit.race, unit.job, unit.weaponId, unit.armorId, undefined, unit.level);
+      unit.stats = computeUnitStats(unit.race, unit.job, unit.weaponId, unit.armorId, undefined, unit.level, unit.passiveSkillId);
     }
     return next;
   } catch {

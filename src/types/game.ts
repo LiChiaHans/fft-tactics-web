@@ -202,9 +202,36 @@ export interface ItemDef {
   id: string;
   name: string;
   description: string;
-  effectType: 'heal_hp' | 'heal_mp' | 'repair_automaton' | 'cure_status';
+  effectType: 'heal_hp' | 'heal_mp' | 'repair_automaton' | 'cure_status' | 'revive';
   power: number;
   range: number;
+}
+
+export interface ReactionSkillDef {
+  id: string;
+  name: string;
+  description: string;
+}
+
+export interface PassiveSkillDef {
+  id: string;
+  name: string;
+  description: string;
+}
+
+export interface RecruitDef {
+  id: string;
+  name: string;
+  race: RaceId;
+  subRace?: BeastSubRace;
+  startingJob: JobId;
+  cost: number;
+  bio: string;
+}
+
+export interface MidBattleDialogue {
+  triggerHpPct: number;
+  lines: DialogueLine[];
 }
 
 export interface SkillDef {
@@ -224,6 +251,9 @@ export interface SkillDef {
   statusEffect?: StatusEffect;
   statusChance?: number;
   curesDebuffs?: boolean;
+  element?: 'fire' | 'lightning' | 'ice' | 'holy' | 'dark';
+  knockback?: boolean;
+  revivesKo?: boolean;
 }
 
 export interface UnitStats {
@@ -248,6 +278,10 @@ export interface UnitState {
   subRace?: BeastSubRace;
   job: JobId;
   startingJob: JobId;
+  subJob?: JobId;
+  reactionSkillId?: string;
+  passiveSkillId?: string;
+  koCountdown?: number;
   jobLevels: Partial<Record<JobId, number>>;
   jobJp: Partial<Record<JobId, number>>;
   level: number;
@@ -322,6 +356,7 @@ export interface MapData {
   enemies: EnemySpawn[];
   introDialogue: DialogueLine[];
   victoryDialogue: DialogueLine[];
+  midBattleDialogue?: MidBattleDialogue;
   rewardWeapons: string[];
   rewardItems: Record<string, number>;
   goldReward?: number;
@@ -353,6 +388,9 @@ export interface BattleState {
   ownedArmors: string[];
   completedStages: number[];
   gold: number;
+  moveUndoSnapshot?: { unitId: string; x: number; z: number; facing: Facing } | null;
+  recruitedIds: string[];
+  triggeredMidDialogues: string[];
 }
 
 export interface AttackPreview {
