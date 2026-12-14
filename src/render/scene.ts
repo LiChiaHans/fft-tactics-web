@@ -1,8 +1,14 @@
 import * as THREE from 'three';
+import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { Facing, MapData, TileData, UnitState } from '../types/game';
 import {
   applyUnitStatusTint,
   buildUnitMesh,
+  setUnitAnimPose,
+  setUnitFlipX,
   setUnitSpritePose,
   triggerUnitHitFlash,
   UnitVisualRig,
@@ -146,6 +152,9 @@ export class TacticalScene {
   private scene: THREE.Scene;
   private camera: THREE.OrthographicCamera;
   private renderer: THREE.WebGLRenderer;
+  private composer: EffectComposer;
+  private bloomPass: UnrealBloomPass;
+  private bgTexture: THREE.Texture | null = null;
 
   private mapGroup = new THREE.Group();
   private decorGroup = new THREE.Group();
@@ -245,6 +254,12 @@ export class TacticalScene {
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     container.appendChild(this.renderer.domElement);
 
+    this.composer = new EffectComposer(this.renderer);
+    this.composer.addPass(new RenderPass(this.scene, this.camera));
+    this.bloomPass = new UnrealBloomPass(new THREE.Vector2(w, h), 0.40, 0.32, 0.78);
+    this.composer.addPass(this.bloomPass);
+    this.composer.addPass(new OutputPass());
+
     // Lighting
     const hemi = new THREE.HemisphereLight(0xc7d2fe, 0x1e293b, 0.95);
     this.scene.add(hemi);
@@ -253,6 +268,7 @@ export class TacticalScene {
     dirLight.position.set(14, 24, 12);
     dirLight.castShadow = true;
     dirLight.shadow.mapSize.set(1024, 1024);
+    dirLight.shadow.bias = -0.001;
     dirLight.shadow.camera.near = 1;
     dirLight.shadow.camera.far = 60;
     const d = 14;
@@ -399,6 +415,8 @@ export class TacticalScene {
     this.camera.bottom = -frustum;
     this.camera.updateProjectionMatrix();
     this.renderer.setSize(w, h);
+    this.composer.setSize(w, h);
+    this.bloomPass.setSize(w, h);
   };
 
   private handleWheel = (e: WheelEvent): void => {
@@ -700,8 +718,27 @@ export class TacticalScene {
       map.id.includes('crystal') || map.name.includes('峽谷')
         ? 'crystal_canyon'
         : 'rainy_bridge';
-    this.backdropEl.style.backgroundImage = `url("${getStageBackdropUrl(theme)}")`;
+    const backdropUrl = getStageBackdropUrl(theme);
+    this.backdropEl.style.backgroundImage = `url("${backdropUrl}")`;
     this.backdropEl.style.backgroundPosition = `${20 + this.angleIndex * 20}% 50%`;
+
+    // Load backdrop into scene.background so EffectComposer + UnrealBloomPass renders it cleanly
+    const img = new Image();
+    img.onload = () => {
+      if (this.bgTexture) {
+        this.bgTexture.dispose();
+      }
+      const tex = new THREE.Texture(img);
+      tex.colorSpace = THREE.SRGBColorSpace;
+      tex.needsUpdate = true;
+      this.bgTexture = tex;
+      this.scene.background = tex;
+    };
+    img.src = backdropUrl;
+    if (!this.scene.background) {
+      this.scene.background = new THREE.Color(theme === 'crystal_canyon' ? 0x140929 : 0x090e1d);
+    }
+
     this.scene.fog = new THREE.FogExp2(theme === 'crystal_canyon' ? 0x160d2a : 0x0b1120, 0.012);
 
     for (const tile of map.tiles) {
@@ -768,10 +805,21 @@ export class TacticalScene {
       } else if (tile.terrain === 'bridge' && theme === 'rainy_bridge' && (tile.x === 4 || tile.x === 5)) {
         const sideX = tile.x === 4 ? -0.58 : 0.58;
         this.addDecorSprite('lantern', wp.x + sideX, topY, wp.z, 0.85);
+        if (tile.z % 3 === 1) {
+          const lanternLight = new THREE.PointLight(0xfbbf24, 1.35, 5.2, 1.8);
+          lanternLight.position.set(wp.x + sideX, topY + 0.72, wp.z);
+          this.decorGroup.add(lanternLight);
+        }
       } else if (tile.terrain === 'crystal' && theme === 'crystal_canyon' && pseudo < 45) {
         const offsetX = pseudo % 2 === 0 ? -0.48 : 0.48;
         const offsetZ = pseudo % 3 === 0 ? -0.48 : 0.48;
         this.addDecorSprite('crystal_cluster', wp.x + offsetX, topY, wp.z + offsetZ, 0.65);
+        if (pseudo < 18) {
+          const crystalColor = pseudo % 2 === 0 ? 0x38bdf8 : 0xe879f9;
+          const crystalLight = new THREE.PointLight(crystalColor, 1.25, 4.8, 1.8);
+          crystalLight.position.set(wp.x + offsetX, topY + 0.55, wp.z + offsetZ);
+          this.decorGroup.add(crystalLight);
+        }
       }
     }
   }
@@ -1461,18 +1509,27 @@ export class TacticalScene {
 
       const unit = this.unitStates.get(id);
       if (unit) {
+        // Camera-relative horizontal mirroring based on unit.facing vs currentYaw
+        const fx = unit.facing === 1 ? 1 : unit.facing === 3 ? -1 : 0;
+        const fz = unit.facing === 2 ? 1 : unit.facing === 0 ? -1 : 0;
+        const rightDot = fx * Math.cos(this.currentYaw) - fz * Math.sin(this.currentYaw);
+        setUnitFlipX(rig, rightDot < 0);
+
         if (rig.poseTimer > 0) {
           rig.poseTimer = Math.max(0, rig.poseTimer - dt);
+          if (rig.pose.startsWith('attack')) {
+            const frame = Math.min(3, Math.floor(((0.28 - rig.poseTimer) / 0.28) * 4));
+            setUnitAnimPose(rig, unit, 'attack', frame, rig.poseTimer);
+          } else if (rig.pose.startsWith('cast')) {
+            const frame = Math.min(3, Math.floor(((0.36 - rig.poseTimer) / 0.36) * 4));
+            setUnitAnimPose(rig, unit, 'cast', frame, rig.poseTimer);
+          }
         } else if (isMoving) {
-          const walkPose = Math.floor((t + rig.idlePhase) * 7) % 2 === 0 ? 'walk1' : 'walk2';
-          if (rig.pose !== walkPose) {
-            setUnitSpritePose(rig, unit, walkPose, 0);
-          }
+          const frame = Math.floor((t + rig.idlePhase) * 9) % 4;
+          setUnitAnimPose(rig, unit, 'walk', frame, 0);
         } else {
-          const idlePose = Math.floor((t + rig.idlePhase) * 2.2) % 2 === 0 ? 'idle1' : 'idle2';
-          if (rig.pose !== idlePose) {
-            setUnitSpritePose(rig, unit, idlePose, 0);
-          }
+          const frame = Math.floor((t + rig.idlePhase) * 3.5) % 4;
+          setUnitAnimPose(rig, unit, 'idle', frame, 0);
         }
       }
     }
@@ -1609,11 +1666,16 @@ export class TacticalScene {
       posAttr.needsUpdate = true;
     }
 
-    this.renderer.render(this.scene, this.camera);
+    this.composer.render();
   };
 
   public dispose(): void {
     cancelAnimationFrame(this.rafId);
+    if (this.bgTexture) {
+      this.bgTexture.dispose();
+      this.bgTexture = null;
+    }
+    this.composer.dispose();
     const dom = this.renderer.domElement;
     dom.removeEventListener('pointerdown', this.handlePointerDown);
     dom.removeEventListener('pointermove', this.handlePointerMove);

@@ -175,6 +175,24 @@ export function setUnitSpritePose(
   }
 }
 
+export function setUnitAnimPose(
+  rig: UnitVisualRig,
+  unit: UnitState,
+  basePose: 'idle' | 'walk' | 'attack' | 'cast' | 'hurt',
+  frameIndex = 0,
+  holdSeconds = 0
+): void {
+  const f = ((frameIndex % 4) + 4) % 4;
+  const resolved: SpritePose =
+    basePose === 'hurt' ? 'hurt' : (`${basePose}${f}` as SpritePose);
+  setUnitSpritePose(rig, unit, resolved, holdSeconds);
+}
+
+export function setUnitFlipX(rig: UnitVisualRig, flipX: boolean): void {
+  const baseW = Math.abs(rig.sprite.scale.x);
+  rig.sprite.scale.x = flipX ? -baseW : baseW;
+}
+
 export function getStatusTint(unit: UnitState): { color: number; opacity: number } {
   const has = (id: string) => unit.statuses.some((s) => s.id === id);
   if (has('petrify')) return { color: 0x9ca3af, opacity: 1 };

@@ -7,7 +7,47 @@ import {
   WeaponType,
 } from '../types/game';
 
-export type SpritePose = 'idle1' | 'idle2' | 'walk1' | 'walk2' | 'attack' | 'cast' | 'hurt';
+export type SpritePose =
+  | 'idle0'
+  | 'idle1'
+  | 'idle2'
+  | 'idle3'
+  | 'walk0'
+  | 'walk1'
+  | 'walk2'
+  | 'walk3'
+  | 'attack0'
+  | 'attack1'
+  | 'attack2'
+  | 'attack3'
+  | 'cast0'
+  | 'cast1'
+  | 'cast2'
+  | 'cast3'
+  | 'hurt'
+  | 'idle'
+  | 'walk1_old'
+  | 'attack'
+  | 'cast';
+
+type CanonicalPose =
+  | 'idle0'
+  | 'idle1'
+  | 'idle2'
+  | 'idle3'
+  | 'walk0'
+  | 'walk1'
+  | 'walk2'
+  | 'walk3'
+  | 'attack0'
+  | 'attack1'
+  | 'attack2'
+  | 'attack3'
+  | 'cast0'
+  | 'cast1'
+  | 'cast2'
+  | 'cast3'
+  | 'hurt';
 
 const spriteTextureCache = new Map<string, THREE.CanvasTexture>();
 const spriteDataUrlCache = new Map<string, string>();
@@ -21,6 +61,21 @@ interface Tone3 {
   base: string;
   dark: string;
   deep?: string;
+}
+
+function normalizePose(pose: SpritePose): CanonicalPose {
+  switch (pose) {
+    case 'idle':
+      return 'idle0';
+    case 'walk1_old':
+      return 'walk1';
+    case 'attack':
+      return 'attack1';
+    case 'cast':
+      return 'cast1';
+    default:
+      return pose;
+  }
 }
 
 function makeCanvas(w: number, h: number): { canvas: HTMLCanvasElement; ctx: CanvasRenderingContext2D } {
@@ -123,20 +178,40 @@ interface PoseOffsets {
   capeSwing: number;
 }
 
-function getPoseOffsets(pose: SpritePose): PoseOffsets {
+function getPoseOffsets(pose: CanonicalPose): PoseOffsets {
   switch (pose) {
-    case 'idle1':
+    case 'idle0':
       return { dx: 0, dy: 0, legLX: 0, legLY: 0, legRX: 0, legRY: 0, armLX: 0, armLY: 0, armRX: 0, armRY: 0, wingShift: 0, capeSwing: 0 };
+    case 'idle1':
+      return { dx: 0, dy: 0, legLX: 0, legLY: 0, legRX: 0, legRY: 0, armLX: 0, armLY: 0, armRX: 0, armRY: -1, wingShift: -1, capeSwing: 1 };
     case 'idle2':
-      return { dx: 0, dy: -1, legLX: 0, legLY: 1, legRX: 0, legRY: 1, armLX: 0, armLY: 1, armRX: 0, armRY: 0, wingShift: -1, capeSwing: 1 };
-    case 'walk1':
+      return { dx: 0, dy: -1, legLX: 0, legLY: 1, legRX: 0, legRY: 1, armLX: 0, armLY: 1, armRX: 0, armRY: 0, wingShift: -2, capeSwing: 1 };
+    case 'idle3':
+      return { dx: 0, dy: 0, legLX: 0, legLY: 0, legRX: 0, legRY: 0, armLX: 0, armLY: 0, armRX: 0, armRY: 0, wingShift: -1, capeSwing: 0 };
+    case 'walk0':
       return { dx: 0, dy: 0, legLX: -2, legLY: -2, legRX: 2, legRY: 0, armLX: 1, armLY: 0, armRX: -1, armRY: -1, wingShift: -1, capeSwing: -1 };
+    case 'walk1':
+      return { dx: 0, dy: -1, legLX: 0, legLY: -1, legRX: 0, legRY: 0, armLX: 0, armLY: 0, armRX: 0, armRY: 0, wingShift: 0, capeSwing: 0 };
     case 'walk2':
-      return { dx: 0, dy: -1, legLX: 2, legLY: 0, legRX: -2, legRY: -2, armLX: -1, armLY: -1, armRX: 1, armRY: 0, wingShift: 1, capeSwing: 1 };
-    case 'attack':
+      return { dx: 0, dy: 0, legLX: 2, legLY: 0, legRX: -2, legRY: -2, armLX: -1, armLY: -1, armRX: 1, armRY: 0, wingShift: 1, capeSwing: 1 };
+    case 'walk3':
+      return { dx: 0, dy: -1, legLX: 0, legLY: 0, legRX: 0, legRY: -1, armLX: 0, armLY: 0, armRX: 0, armRY: 0, wingShift: 0, capeSwing: 0 };
+    case 'attack0':
+      return { dx: -1, dy: 0, legLX: -1, legLY: 0, legRX: 1, legRY: 0, armLX: 0, armLY: -1, armRX: -2, armRY: -3, wingShift: 0, capeSwing: 1 };
+    case 'attack1':
       return { dx: 2, dy: 0, legLX: -2, legLY: 0, legRX: 2, legRY: 0, armLX: -1, armLY: -1, armRX: 2, armRY: -2, wingShift: -1, capeSwing: -2 };
-    case 'cast':
-      return { dx: 0, dy: -1, legLX: 0, legLY: 0, legRX: 0, legRY: 0, armLX: -1, armLY: -5, armRX: 1, armRY: -5, wingShift: -2, capeSwing: 1 };
+    case 'attack2':
+      return { dx: 3, dy: 1, legLX: -2, legLY: 0, legRX: 2, legRY: 0, armLX: -1, armLY: 0, armRX: 3, armRY: 0, wingShift: -1, capeSwing: -2 };
+    case 'attack3':
+      return { dx: 1, dy: 0, legLX: -1, legLY: 0, legRX: 1, legRY: 0, armLX: 0, armLY: 0, armRX: 1, armRY: 1, wingShift: 0, capeSwing: -1 };
+    case 'cast0':
+      return { dx: 0, dy: 0, legLX: 0, legLY: 0, legRX: 0, legRY: 0, armLX: -1, armLY: -2, armRX: 1, armRY: -2, wingShift: -1, capeSwing: 0 };
+    case 'cast1':
+      return { dx: 0, dy: -1, legLX: 0, legLY: 0, legRX: 0, legRY: 0, armLX: -1, armLY: -4, armRX: 1, armRY: -4, wingShift: -2, capeSwing: 1 };
+    case 'cast2':
+      return { dx: 0, dy: -2, legLX: 0, legLY: 1, legRX: 0, legRY: 1, armLX: -1, armLY: -6, armRX: 1, armRY: -6, wingShift: -2, capeSwing: 2 };
+    case 'cast3':
+      return { dx: 1, dy: -1, legLX: 0, legLY: 0, legRX: 0, legRY: 0, armLX: 0, armLY: -3, armRX: 2, armRY: -4, wingShift: -1, capeSwing: 1 };
     case 'hurt':
       return { dx: -2, dy: 1, legLX: -1, legLY: 0, legRX: 1, legRY: 0, armLX: -2, armLY: -2, armRX: 2, armRY: -2, wingShift: 1, capeSwing: 2 };
   }
@@ -147,12 +222,14 @@ function drawWeapon32(
   weaponType: WeaponType,
   x: number,
   y: number,
-  pose: SpritePose
+  pose: CanonicalPose
 ): void {
-  const isAtk = pose === 'attack';
-  const isCast = pose === 'cast';
-  const wx = isAtk ? x + 2 : isCast ? x + 1 : x;
-  const wy = isCast ? y - 3 : isAtk ? y - 1 : y;
+  const isWindup = pose === 'attack0';
+  const isSlash = pose === 'attack1' || pose === 'attack2';
+  const isFollow = pose === 'attack3';
+  const isCast = pose.startsWith('cast');
+  const wx = isSlash ? x + 2 : isWindup ? x - 2 : isCast ? x + 1 : x;
+  const wy = isCast ? y - 3 : isWindup ? y - 3 : isSlash ? y - 1 : isFollow ? y + 1 : y;
 
   switch (weaponType) {
     case 'sword':
@@ -160,20 +237,21 @@ function drawWeapon32(
       const bladeHi = weaponType === 'rapier' ? '#e0f2fe' : '#f8fafc';
       const bladeBase = weaponType === 'rapier' ? '#67e8f9' : '#cbd5e1';
       const bladeDark = weaponType === 'rapier' ? '#0284c7' : '#64748b';
-      // Pommel + grip + crossguard
       px(ctx, wx, wy + 2, OUTLINE, 3, 4);
       px(ctx, wx + 1, wy + 3, '#92400e', 1, 2);
       px(ctx, wx - 1, wy + 1, OUTLINE, 5, 2);
       px(ctx, wx - 1, wy + 1, '#fbbf24', 5, 1);
-      if (isAtk) {
-        // Forward-angled slash blade
+      if (isSlash) {
         for (let i = 0; i < 8; i++) {
-          const bx = wx + 1 + Math.floor(i * 0.7);
-          const by = wy - i;
+          const bx = wx + 1 + Math.floor(i * 0.75);
+          const by = wy - i + (pose === 'attack2' ? 3 : 0);
           px(ctx, bx - 1, by - 1, OUTLINE, 4, 2);
           px(ctx, bx, by, bladeBase, 2, 1);
           px(ctx, bx, by, bladeHi, 1, 1);
         }
+      } else if (isFollow) {
+        px(ctx, wx + 1, wy + 1, OUTLINE, 8, 3);
+        px(ctx, wx + 2, wy + 2, bladeBase, 6, 1);
       } else {
         const bw = weaponType === 'rapier' ? 1 : 2;
         px(ctx, wx, wy - 9, OUTLINE, bw + 2, 10);
@@ -187,7 +265,6 @@ function drawWeapon32(
       px(ctx, wx, wy - 10, OUTLINE, 3, 18);
       px(ctx, wx + 1, wy - 9, '#92400e', 1, 16);
       px(ctx, wx + 1, wy - 9, '#b45309', 1, 8);
-      // Ornate crystal orb head
       px(ctx, wx - 1, wy - 13, OUTLINE, 5, 5);
       px(ctx, wx, wy - 12, '#0284c7', 3, 3);
       px(ctx, wx, wy - 12, '#38bdf8', 2, 2);
@@ -199,8 +276,7 @@ function drawWeapon32(
       px(ctx, wx + 1, wy - 7, '#78350f', 1, 14);
       px(ctx, wx + 2, wy - 5, '#b45309', 1, 10);
       px(ctx, wx - 1, wy - 6, '#e2e8f0', 1, 12);
-      if (isAtk) {
-        // Drawn arrow
+      if (isWindup || isSlash) {
         px(ctx, wx - 2, wy - 1, '#fef08a', 6, 1);
         px(ctx, wx + 4, wy - 2, '#f8fafc', 2, 3);
       }
@@ -209,7 +285,7 @@ function drawWeapon32(
     case 'dagger': {
       px(ctx, wx, wy, OUTLINE, 3, 4);
       px(ctx, wx + 1, wy + 1, '#475569', 1, 2);
-      if (isAtk) {
+      if (isSlash) {
         px(ctx, wx + 1, wy - 4, OUTLINE, 5, 4);
         px(ctx, wx + 2, wy - 3, '#e2e8f0', 3, 2);
         px(ctx, wx + 4, wy - 3, '#ffffff', 1, 1);
@@ -255,7 +331,6 @@ function drawJobHeadgear32(
   const pal = JOB_PALETTE[job];
   switch (job) {
     case 'mage': {
-      // Classic FFT pointed wizard hat with curled brim
       box3(ctx, x - 2, y - 1, 16, 3, pal);
       box3(ctx, x, y - 4, 12, 4, pal);
       box3(ctx, x + 2, y - 7, 8, 4, pal);
@@ -264,7 +339,6 @@ function drawJobHeadgear32(
       break;
     }
     case 'monk': {
-      // Flowing crimson headband with trailing tails
       px(ctx, x, y + 1, OUTLINE, 12, 3);
       px(ctx, x + 1, y + 2, '#ef4444', 10, 1);
       px(ctx, x + 2, y + 2, '#fca5a5', 4, 1);
@@ -273,7 +347,6 @@ function drawJobHeadgear32(
       break;
     }
     case 'hunter': {
-      // Feathered ranger cap
       box3(ctx, x - 1, y - 1, 14, 3, pal);
       box3(ctx, x + 1, y - 3, 10, 3, pal);
       px(ctx, x + 11, y - 5, OUTLINE, 3, 5);
@@ -281,21 +354,18 @@ function drawJobHeadgear32(
       break;
     }
     case 'thief': {
-      // Stealth hood + lower face mask
       box3(ctx, x, y - 1, 12, 4, { hi: pal.base, base: pal.dark, dark: OUTLINE });
       px(ctx, x + 1, y + 7, '#1e293b', 10, 3);
       px(ctx, x + 2, y + 7, '#475569', 8, 1);
       break;
     }
     case 'bard': {
-      // Jaunty feathered beret
       box3(ctx, x - 1, y - 2, 13, 4, pal);
       px(ctx, x + 11, y - 6, OUTLINE, 3, 6);
       px(ctx, x + 12, y - 5, '#fef08a', 1, 4);
       break;
     }
     case 'illusionist': {
-      // Mystic blindfold/veil with cyan third-eye gem
       px(ctx, x + 1, y + 4, '#f8fafc', 10, 3);
       px(ctx, x + 1, y + 6, '#cbd5e1', 10, 1);
       px(ctx, x + 5, y + 3, '#06b6d4', 2, 2);
@@ -303,7 +373,6 @@ function drawJobHeadgear32(
       break;
     }
     case 'summoner': {
-      // Iconic FFT Summoner horn on golden circlet
       px(ctx, x, y, OUTLINE, 12, 3);
       px(ctx, x + 1, y + 1, pal.trim, 10, 1);
       px(ctx, x + 4, y - 5, OUTLINE, 4, 6);
@@ -312,7 +381,6 @@ function drawJobHeadgear32(
       break;
     }
     case 'swordsman': {
-      // Steel headband / circlet + hair tuft
       px(ctx, x, y, OUTLINE, 12, 3);
       px(ctx, x + 1, y + 1, '#94a3b8', 10, 1);
       px(ctx, x + 2, y + 1, '#f8fafc', 3, 1);
@@ -320,14 +388,12 @@ function drawJobHeadgear32(
     }
     case 'knight':
     case 'paladin': {
-      // Visored knight/paladin helm with plume
       box3(ctx, x - 1, y - 2, 14, 5, { hi: pal.trimHi, base: pal.trim, dark: pal.trimDark });
       px(ctx, x + 4, y - 6, OUTLINE, 4, 4);
       px(ctx, x + 5, y - 5, job === 'paladin' ? '#fde047' : '#ef4444', 2, 3);
       break;
     }
     case 'alchemist': {
-      // Brass-rimmed scholar goggles on cap
       box3(ctx, x, y - 1, 12, 3, pal);
       px(ctx, x + 2, y + 2, '#0f172a', 3, 3);
       px(ctx, x + 7, y + 2, '#0f172a', 3, 3);
@@ -337,14 +403,12 @@ function drawJobHeadgear32(
     }
     case 'spellblade':
     case 'tactician': {
-      // Peaked strategist cap with crest
       box3(ctx, x - 1, y - 1, 14, 3, pal);
       box3(ctx, x + 2, y - 4, 8, 3, { hi: pal.trimHi, base: pal.trim, dark: pal.trimDark });
       break;
     }
     case 'wind_dancer':
     case 'druid': {
-      // Leaf-woven / ribboned circlet
       px(ctx, x, y, OUTLINE, 12, 3);
       px(ctx, x + 1, y + 1, pal.trim, 10, 1);
       px(ctx, x - 2, y - 2, OUTLINE, 3, 5);
@@ -354,7 +418,6 @@ function drawJobHeadgear32(
       break;
     }
     case 'astral_sage': {
-      // Tall celestial miter
       box3(ctx, x - 1, y - 2, 14, 3, pal);
       box3(ctx, x + 2, y - 6, 8, 4, { hi: pal.trimHi, base: pal.trim, dark: pal.trimDark });
       px(ctx, x + 5, y - 5, '#38bdf8', 2, 2);
@@ -362,7 +425,6 @@ function drawJobHeadgear32(
     }
     case 'berserker':
     case 'dragon_lancer': {
-      // Horned warhelm / Dragoon helm
       box3(ctx, x, y - 1, 12, 4, pal);
       px(ctx, x - 2, y - 5, OUTLINE, 3, 5);
       px(ctx, x - 1, y - 4, '#fef3c7', 1, 3);
@@ -374,7 +436,6 @@ function drawJobHeadgear32(
       break;
     }
     case 'sky_raider': {
-      // Sky-pirate bandana + goggles
       box3(ctx, x, y - 1, 12, 4, pal);
       px(ctx, x + 11, y, OUTLINE, 4, 4);
       px(ctx, x + 12, y + 1, '#f8fafc', 2, 2);
@@ -383,12 +444,43 @@ function drawJobHeadgear32(
     case 'aether_gunner':
     case 'runic_sentinel':
     case 'chrono_core': {
-      // Tech/rune crown & visor
       box3(ctx, x, y - 1, 12, 3, { hi: pal.trimHi, base: pal.trim, dark: pal.trimDark });
       px(ctx, x + 4, y - 4, OUTLINE, 4, 3);
       px(ctx, x + 5, y - 3, '#38bdf8', 2, 2);
       break;
     }
+  }
+}
+
+function drawPoseVfx(ctx: CanvasRenderingContext2D, cx: number, pose: CanonicalPose, isEnemy = false): void {
+  if (pose === 'cast0') {
+    px(ctx, cx - 10, 12, '#38bdf8', 2, 2);
+    px(ctx, cx + 8, 12, '#fde047', 2, 2);
+  } else if (pose === 'cast1') {
+    px(ctx, cx - 12, 9, '#38bdf8', 2, 2);
+    px(ctx, cx + 10, 8, '#fde047', 2, 2);
+    px(ctx, cx - 10, 26, '#c084fc', 2, 2);
+    px(ctx, cx + 9, 25, '#38bdf8', 2, 2);
+  } else if (pose === 'cast2') {
+    px(ctx, cx - 13, 6, '#e0f2fe', 3, 3);
+    px(ctx, cx - 12, 7, '#38bdf8', 1, 1);
+    px(ctx, cx + 10, 5, '#fef9c3', 3, 3);
+    px(ctx, cx + 11, 6, '#fde047', 1, 1);
+    px(ctx, cx - 8, 34, '#38bdf8', 16, 1);
+  } else if (pose === 'cast3') {
+    px(ctx, cx + 11, 10, '#ffffff', 3, 3);
+    px(ctx, cx + 12, 13, '#38bdf8', 2, 4);
+    px(ctx, cx + 13, 18, '#fde047', 2, 2);
+  } else if (pose === 'attack1') {
+    px(ctx, cx + 11, 11, '#ffffff', 2, 7);
+    px(ctx, cx + 12, 13, isEnemy ? '#f87171' : '#fde047', 2, 6);
+  } else if (pose === 'attack2') {
+    px(ctx, cx + 11, 13, '#ffffff', 3, 8);
+    px(ctx, cx + 13, 15, isEnemy ? '#ef4444' : '#38bdf8', 2, 6);
+    px(ctx, cx + 10, 20, '#fde047', 3, 2);
+  } else if (pose === 'hurt') {
+    px(ctx, cx - 11, 10, '#fca5a5', 2, 2);
+    px(ctx, cx + 9, 12, '#ef4444', 2, 2);
   }
 }
 
@@ -401,9 +493,10 @@ function drawUnitSpriteCanvas(
   pose: SpritePose
 ): HTMLCanvasElement {
   const { canvas, ctx } = makeCanvas(W, H);
+  const cPose = normalizePose(pose);
   const pal = JOB_PALETTE[job];
   const skin = getRaceSkin(race, subRace);
-  const off = getPoseOffsets(pose);
+  const off = getPoseOffsets(cPose);
 
   const cx = 16 + off.dx;
   const baseY = 36;
@@ -465,21 +558,17 @@ function drawUnitSpriteCanvas(
     px(ctx, cx - 4 + off.legLX, 33 + dy + off.legLY, '#38bdf8', 2, 2);
     px(ctx, cx + 2 + off.legRX, 33 + dy + off.legRY, '#38bdf8', 2, 2);
   } else {
-    // Left leg
     box3(ctx, cx - 5 + off.legLX, 28 + dy + off.legLY, 4, 8, { hi: '#475569', base: '#1e293b', dark: '#0f172a' });
-    px(ctx, cx - 4 + off.legLX, 33 + dy + off.legLY, '#78350f', 2, 2); // Boot
-    // Right leg
+    px(ctx, cx - 4 + off.legLX, 33 + dy + off.legLY, '#78350f', 2, 2);
     box3(ctx, cx + 1 + off.legRX, 28 + dy + off.legRY, 4, 8, { hi: '#475569', base: '#1e293b', dark: '#0f172a' });
-    px(ctx, cx + 2 + off.legRX, 33 + dy + off.legRY, '#78350f', 2, 2); // Boot
+    px(ctx, cx + 2 + off.legRX, 33 + dy + off.legRY, '#78350f', 2, 2);
   }
 
-  // --- Torso / Armor (Chunky 2.5-head body) ---
+  // --- Torso / Armor ---
   box3(ctx, cx - 6, 18 + dy, 12, 11, pal);
-  // Belt + buckle
   px(ctx, cx - 5, 25 + dy, pal.trimDark, 10, 2);
   px(ctx, cx - 5, 25 + dy, pal.trim, 10, 1);
   px(ctx, cx - 1, 25 + dy, pal.trimHi, 2, 2);
-  // Team crest on chest
   px(ctx, cx - 1, 20 + dy, teamBase, 2, 3);
   px(ctx, cx - 1, 20 + dy, teamHi, 1, 1);
 
@@ -491,9 +580,8 @@ function drawUnitSpriteCanvas(
     box3(ctx, cx + 6, 17 + dy, 3, 5, { hi: '#94a3b8', base: '#64748b', dark: '#334155' });
   }
 
-  // --- Head (Large expressive FFT 2.5-head proportions) ---
+  // --- Head ---
   box3(ctx, cx - 6, 7 + dy, 12, 11, skin);
-  // Warm chin shadow
   px(ctx, cx - 5, 15 + dy, skin.dark, 10, 2);
 
   if (race === 'automaton') {
@@ -501,26 +589,22 @@ function drawUnitSpriteCanvas(
     px(ctx, cx - 3, 12 + dy, '#38bdf8', 6, 2);
     px(ctx, cx - 2, 12 + dy, '#e0f2fe', 3, 1);
   } else {
-    // Expressive eyes (white + dark iris)
     px(ctx, cx - 4, 12 + dy, '#ffffff', 1, 2);
     px(ctx, cx - 3, 12 + dy, '#1e1b4b', 2, 2);
     px(ctx, cx + 1, 12 + dy, '#1e1b4b', 2, 2);
     px(ctx, cx + 3, 12 + dy, '#ffffff', 1, 2);
 
     if (race === 'elf') {
-      // Pointed ears
       px(ctx, cx - 9, 11 + dy, OUTLINE, 3, 3);
       px(ctx, cx - 8, 12 + dy, skin.base, 2, 1);
       px(ctx, cx + 6, 11 + dy, OUTLINE, 3, 3);
       px(ctx, cx + 6, 12 + dy, skin.base, 2, 1);
     } else if (race === 'beastfolk' && subRace === 'dragonkin') {
-      // Curved ivory horns
       px(ctx, cx - 6, 3 + dy, OUTLINE, 3, 5);
       px(ctx, cx - 5, 4 + dy, '#fef3c7', 1, 3);
       px(ctx, cx + 3, 3 + dy, OUTLINE, 3, 5);
       px(ctx, cx + 4, 4 + dy, '#fef3c7', 1, 3);
     } else if (race === 'beastfolk' && subRace === 'avian') {
-      // Golden beak + white head crest
       px(ctx, cx - 1, 13 + dy, '#d97706', 2, 2);
       px(ctx, cx - 1, 13 + dy, '#fbbf24', 2, 1);
       px(ctx, cx - 2, 5 + dy, '#ffffff', 4, 2);
@@ -536,24 +620,8 @@ function drawUnitSpriteCanvas(
   box3(ctx, cx - 8 + off.armLX, armLBaseY, 3, 6, skin);
   box3(ctx, cx + 5 + off.armRX, armRBaseY, 3, 6, skin);
 
-  drawWeapon32(ctx, weaponType, cx + 7 + off.armRX, armRBaseY + 2, pose);
-
-  // --- Pose VFX ---
-  if (pose === 'cast') {
-    px(ctx, cx - 12, 8, '#38bdf8', 2, 2);
-    px(ctx, cx - 11, 9, '#f0f9ff', 1, 1);
-    px(ctx, cx + 10, 7, '#fde047', 2, 2);
-    px(ctx, cx + 10, 7, '#ffffff', 1, 1);
-    px(ctx, cx - 10, 26, '#c084fc', 2, 2);
-    px(ctx, cx + 9, 25, '#38bdf8', 2, 2);
-  } else if (pose === 'attack') {
-    px(ctx, cx + 11, 12, '#ffffff', 2, 7);
-    px(ctx, cx + 12, 14, '#fde047', 2, 6);
-    px(ctx, cx + 13, 17, '#38bdf8', 1, 4);
-  } else if (pose === 'hurt') {
-    px(ctx, cx - 11, 10, '#fca5a5', 2, 2);
-    px(ctx, cx + 9, 12, '#ef4444', 2, 2);
-  }
+  drawWeapon32(ctx, weaponType, cx + 7 + off.armRX, armRBaseY + 2, cPose);
+  drawPoseVfx(ctx, cx, cPose, false);
 
   return canvas;
 }
@@ -563,7 +631,8 @@ function drawVillainSpriteCanvas(
   pose: SpritePose
 ): HTMLCanvasElement {
   const { canvas, ctx } = makeCanvas(W, H);
-  const off = getPoseOffsets(pose);
+  const cPose = normalizePose(pose);
+  const off = getPoseOffsets(cPose);
   const cx = 16 + off.dx;
   const dy = off.dy;
   const baseY = 36;
@@ -573,7 +642,6 @@ function drawVillainSpriteCanvas(
 
   switch (visual) {
     case 'imperial_knight': {
-      // Horned iron helm, crimson cape, tower shield, heavy dark plate
       px(ctx, cx - 8 + off.capeSwing, 18 + dy, OUTLINE, 16, 15);
       px(ctx, cx - 7 + off.capeSwing, 19 + dy, '#7f1d1d', 14, 13);
       box3(ctx, cx - 5 + off.legLX, 28 + dy + off.legLY, 4, 8, { hi: '#475569', base: '#1e293b', dark: '#0f172a' });
@@ -583,21 +651,18 @@ function drawVillainSpriteCanvas(
       box3(ctx, cx - 6, 6 + dy, 12, 11, { hi: '#94a3b8', base: '#475569', dark: '#1e293b' });
       px(ctx, cx - 4, 11 + dy, '#0f172a', 8, 3);
       px(ctx, cx - 3, 12 + dy, '#ef4444', 6, 1);
-      // Curved iron horns
       px(ctx, cx - 8, 3 + dy, OUTLINE, 3, 6);
       px(ctx, cx - 7, 4 + dy, '#e2e8f0', 1, 4);
       px(ctx, cx + 5, 3 + dy, OUTLINE, 3, 6);
       px(ctx, cx + 6, 4 + dy, '#e2e8f0', 1, 4);
-      // Tower shield & broadsword
       box3(ctx, cx - 12 + off.armLX, 17 + dy + off.armLY, 6, 13, { hi: '#475569', base: '#1e293b', dark: '#0f172a' });
       px(ctx, cx - 11 + off.armLX, 19 + dy + off.armLY, '#991b1b', 4, 9);
-      const swY = (pose === 'attack' ? 10 : 14) + dy + off.armRY;
+      const swY = (cPose === 'attack1' || cPose === 'attack2' ? 10 : cPose === 'attack0' ? 8 : 14) + dy + off.armRY;
       px(ctx, cx + 7 + off.armRX, swY, OUTLINE, 4, 11);
       px(ctx, cx + 8 + off.armRX, swY + 1, '#e2e8f0', 2, 9);
       break;
     }
     case 'imperial_archer': {
-      // Hooded dark-green cloak, skull shoulder pad, longbow
       box3(ctx, cx - 5 + off.legLX, 28 + dy + off.legLY, 4, 8, { hi: '#334155', base: '#1e293b', dark: '#0f172a' });
       box3(ctx, cx + 1 + off.legRX, 28 + dy + off.legRY, 4, 8, { hi: '#334155', base: '#1e293b', dark: '#0f172a' });
       box3(ctx, cx - 7, 17 + dy, 14, 12, { hi: '#22c55e', base: '#14532d', dark: '#052e16' });
@@ -605,16 +670,13 @@ function drawVillainSpriteCanvas(
       px(ctx, cx - 4, 10 + dy, '#0f172a', 8, 6);
       px(ctx, cx - 3, 12 + dy, '#facc15', 2, 1);
       px(ctx, cx + 1, 12 + dy, '#facc15', 2, 1);
-      // Skull shoulder pad
       box3(ctx, cx - 9, 16 + dy, 5, 5, { hi: '#ffffff', base: '#e2e8f0', dark: '#94a3b8' });
       px(ctx, cx - 8, 18 + dy, '#0f172a', 1, 1);
       px(ctx, cx - 6, 18 + dy, '#0f172a', 1, 1);
-      // Longbow
-      drawWeapon32(ctx, 'bow', cx + 7 + off.armRX, 20 + dy + off.armRY, pose);
+      drawWeapon32(ctx, 'bow', cx + 7 + off.armRX, 20 + dy + off.armRY, cPose);
       break;
     }
     case 'shadow_rogue': {
-      // Purple ninja scarf/mask, glowing red eyes, twin curved daggers
       box3(ctx, cx - 5 + off.legLX, 28 + dy + off.legLY, 4, 8, { hi: '#334155', base: '#0f172a', dark: '#020617' });
       box3(ctx, cx + 1 + off.legRX, 28 + dy + off.legRY, 4, 8, { hi: '#334155', base: '#0f172a', dark: '#020617' });
       box3(ctx, cx - 6, 18 + dy, 12, 11, { hi: '#4338ca', base: '#1e1b4b', dark: '#0f172a' });
@@ -623,13 +685,11 @@ function drawVillainSpriteCanvas(
       px(ctx, cx - 10 + off.capeSwing, 14 + dy, '#9333ea', 4, 5);
       px(ctx, cx - 3, 11 + dy, '#ef4444', 2, 1);
       px(ctx, cx + 1, 11 + dy, '#ef4444', 2, 1);
-      // Twin daggers
-      drawWeapon32(ctx, 'dagger', cx - 10 + off.armLX, 22 + dy + off.armLY, pose);
-      drawWeapon32(ctx, 'dagger', cx + 7 + off.armRX, 22 + dy + off.armRY, pose);
+      drawWeapon32(ctx, 'dagger', cx - 10 + off.armLX, 22 + dy + off.armLY, cPose);
+      drawWeapon32(ctx, 'dagger', cx + 7 + off.armRX, 22 + dy + off.armRY, cPose);
       break;
     }
     case 'cult_mage': {
-      // Crimson/black cultist robe, bone mask, glowing violet staff
       box3(ctx, cx - 7, 17 + dy, 14, 17, { hi: '#3f3f46', base: '#18181b', dark: '#09090b' });
       px(ctx, cx - 4, 19 + dy, '#991b1b', 8, 14);
       px(ctx, cx - 3, 19 + dy, '#dc2626', 6, 2);
@@ -637,11 +697,10 @@ function drawVillainSpriteCanvas(
       box3(ctx, cx - 4, 9 + dy, 8, 7, { hi: '#ffffff', base: '#f5f5f4', dark: '#d6d3d1' });
       px(ctx, cx - 3, 12 + dy, '#a855f7', 2, 2);
       px(ctx, cx + 1, 12 + dy, '#a855f7', 2, 2);
-      drawWeapon32(ctx, 'staff', cx + 8 + off.armRX, 21 + dy + off.armRY, pose);
+      drawWeapon32(ctx, 'staff', cx + 8 + off.armRX, 21 + dy + off.armRY, cPose);
       break;
     }
     case 'crystal_golem': {
-      // Massive floating dark-stone & glowing magenta crystal body
       const fy = dy - 1 + off.wingShift;
       box3(ctx, cx - 10, 14 + fy, 20, 15, { hi: '#475569', base: '#1e293b', dark: '#0f172a' });
       px(ctx, cx - 4, 18 + fy, '#db2777', 8, 7);
@@ -649,7 +708,6 @@ function drawVillainSpriteCanvas(
       px(ctx, cx - 1, 20 + fy, '#fbcfe8', 2, 2);
       box3(ctx, cx - 6, 6 + fy, 12, 8, { hi: '#64748b', base: '#334155', dark: '#1e293b' });
       px(ctx, cx - 4, 9 + fy, '#f472b6', 8, 2);
-      // Floating stone fists + crystal spikes
       box3(ctx, cx - 14 + off.armLX, 17 + fy + off.armLY, 4, 9, { hi: '#64748b', base: '#475569', dark: '#1e293b' });
       box3(ctx, cx + 10 + off.armRX, 17 + fy + off.armRY, 4, 9, { hi: '#64748b', base: '#475569', dark: '#1e293b' });
       px(ctx, cx - 7, 2 + fy, '#db2777', 3, 5);
@@ -657,7 +715,6 @@ function drawVillainSpriteCanvas(
       break;
     }
     case 'void_illusionist': {
-      // Levitating dark-gold oracle with third-eye crown & void orb
       const fy = dy - 1 + off.wingShift;
       box3(ctx, cx - 6, 17 + fy, 12, 16, { hi: '#4338ca', base: '#1e1b4b', dark: '#0f172a' });
       px(ctx, cx - 3, 19 + fy, '#ca8a04', 6, 12);
@@ -667,21 +724,12 @@ function drawVillainSpriteCanvas(
       px(ctx, cx - 1, 3 + fy, '#38bdf8', 2, 2);
       px(ctx, cx - 3, 11 + fy, '#fde047', 2, 1);
       px(ctx, cx + 1, 11 + fy, '#fde047', 2, 1);
-      drawWeapon32(ctx, 'orb', cx + 8 + off.armRX, 21 + fy + off.armRY, pose);
+      drawWeapon32(ctx, 'orb', cx + 8 + off.armRX, 21 + fy + off.armRY, cPose);
       break;
     }
   }
 
-  if (pose === 'cast') {
-    px(ctx, cx - 12, 8, '#c084fc', 2, 2);
-    px(ctx, cx + 10, 8, '#ef4444', 2, 2);
-  } else if (pose === 'attack') {
-    px(ctx, cx + 11, 12, '#ffffff', 2, 6);
-    px(ctx, cx + 12, 14, '#f87171', 2, 5);
-  } else if (pose === 'hurt') {
-    px(ctx, cx - 11, 10, '#fca5a5', 2, 2);
-  }
-
+  drawPoseVfx(ctx, cx, cPose, true);
   return canvas;
 }
 
@@ -694,14 +742,15 @@ export function getUnitSpriteTexture(
   pose: SpritePose,
   enemyVisual?: EnemyVisualKind
 ): THREE.CanvasTexture {
+  const cPose = normalizePose(pose);
   const evKey = team === 'enemy' && enemyVisual ? enemyVisual : '';
-  const key = `${race}|${subRace ?? ''}|${job}|${weaponType}|${team}|${pose}|${evKey}`;
+  const key = `${race}|${subRace ?? ''}|${job}|${weaponType}|${team}|${cPose}|${evKey}`;
   let tex = spriteTextureCache.get(key);
   if (!tex) {
     const canvas =
       team === 'enemy' && enemyVisual
-        ? drawVillainSpriteCanvas(enemyVisual, pose)
-        : drawUnitSpriteCanvas(race, subRace, job, weaponType, team, pose);
+        ? drawVillainSpriteCanvas(enemyVisual, cPose)
+        : drawUnitSpriteCanvas(race, subRace, job, weaponType, team, cPose);
     tex = configurePixelTexture(canvas);
     spriteTextureCache.set(key, tex);
   }
@@ -717,14 +766,15 @@ export function getUnitSpriteDataUrl(
   pose: SpritePose = 'idle1',
   enemyVisual?: EnemyVisualKind
 ): string {
+  const cPose = normalizePose(pose);
   const evKey = team === 'enemy' && enemyVisual ? enemyVisual : '';
-  const key = `${race}|${subRace ?? ''}|${job}|${weaponType}|${team}|${pose}|${evKey}`;
+  const key = `${race}|${subRace ?? ''}|${job}|${weaponType}|${team}|${cPose}|${evKey}`;
   let url = spriteDataUrlCache.get(key);
   if (!url) {
     const canvas =
       team === 'enemy' && enemyVisual
-        ? drawVillainSpriteCanvas(enemyVisual, pose)
-        : drawUnitSpriteCanvas(race, subRace, job, weaponType, team, pose);
+        ? drawVillainSpriteCanvas(enemyVisual, cPose)
+        : drawUnitSpriteCanvas(race, subRace, job, weaponType, team, cPose);
     url = canvas.toDataURL('image/png');
     spriteDataUrlCache.set(key, url);
   }

@@ -24,6 +24,7 @@ import {
 } from '../core/combat';
 import {
   getArmorIconUrl,
+  getCharacterPortraitUrl,
   getItemIconUrl,
   getStatusIconUrl,
   getStoneFloorPatternUrl,
@@ -356,7 +357,7 @@ export class TacticalHud {
               ? `<button class="btn ${ctx.battleSpeed === 2 ? 'btn-active' : ''}" id="btn-speed-toggle" title="戰鬥速度">⏩ ${ctx.battleSpeed === 2 ? '2x' : '1x'}</button>`
               : ''
           }
-          <button class="btn" id="btn-mute" title="音效開關">${isMuted ? '🔇' : '🔊'}</button>
+          <button class="btn" id="btn-mute" title="BGM / 音效開關">${isMuted ? '🔇' : '🎵'}</button>
           <button class="btn" id="btn-return-title" title="返回標題畫面">🏠</button>
           ${
             state.phase === 'prep'
@@ -376,16 +377,29 @@ export class TacticalHud {
     const raceBadge = line.race
       ? `<span class="badge">${esc(RACES[line.race]?.name ?? '')}</span>`
       : '';
+    const unitMatch = ctx.state.units.find((u) => u.name === line.speaker);
+    const portraitUrl = getCharacterPortraitUrl(
+      line.speaker,
+      line.race ?? unitMatch?.race,
+      unitMatch?.job
+    );
 
     return `
       <div class="panel dialogue-overlay">
-        <div class="dialogue-speaker">${esc(line.speaker)} ${raceBadge}</div>
-        <div class="dialogue-text">${esc(line.text)}</div>
-        <div class="dialogue-actions">
-          <button class="btn" id="btn-dlg-skip">跳過劇情</button>
-          <button class="btn btn-gold" id="btn-dlg-next">
-            ${ctx.dialogueIndex >= lines.length - 1 ? '進入戰前整備 ▶' : '下一句 ▶'}
-          </button>
+        <div class="dialogue-row">
+          <div class="dialogue-portrait-frame">
+            <img class="dialogue-portrait" src="${portraitUrl}" alt="${esc(line.speaker)}" />
+          </div>
+          <div class="dialogue-body">
+            <div class="dialogue-speaker">${esc(line.speaker)} ${raceBadge}</div>
+            <div class="dialogue-text">${esc(line.text)}</div>
+            <div class="dialogue-actions">
+              <button class="btn" id="btn-dlg-skip">跳過劇情</button>
+              <button class="btn btn-gold" id="btn-dlg-next">
+                ${ctx.dialogueIndex >= lines.length - 1 ? '進入戰前整備 ▶' : '下一句 ▶'}
+              </button>
+            </div>
+          </div>
         </div>
       </div>
     `;
@@ -949,6 +963,7 @@ export class TacticalHud {
     const midDlgHtml =
       ctx.midBattleDialogueLines && ctx.midBattleDialogueLines.length > 0
         ? this.renderMidBattleDialogue(
+            ctx,
             ctx.midBattleDialogueLines,
             ctx.midBattleDialogueIndex ?? 0
           )
@@ -957,21 +972,38 @@ export class TacticalHud {
     return `${unitCardHtml}${previewHtml}${actionMenuHtml}${midDlgHtml}`;
   }
 
-  private renderMidBattleDialogue(lines: DialogueLine[], idx: number): string {
+  private renderMidBattleDialogue(
+    ctx: HudRenderContext,
+    lines: DialogueLine[],
+    idx: number
+  ): string {
     const line = lines[idx] ?? lines[0];
     if (!line) return '';
     const raceBadge = line.race
       ? `<span class="badge">${esc(RACES[line.race]?.name ?? '')}</span>`
       : '';
+    const unitMatch = ctx.state.units.find((u) => u.name === line.speaker);
+    const portraitUrl = getCharacterPortraitUrl(
+      line.speaker,
+      line.race ?? unitMatch?.race,
+      unitMatch?.job
+    );
     return `
       <div class="panel dialogue-overlay" style="z-index:40;">
-        <div class="dialogue-speaker">⚔️ ${esc(line.speaker)} ${raceBadge}</div>
-        <div class="dialogue-text">${esc(line.text)}</div>
-        <div class="dialogue-actions">
-          <button class="btn" id="btn-mid-dlg-skip">跳過對話</button>
-          <button class="btn btn-gold" id="btn-mid-dlg-next">
-            ${idx >= lines.length - 1 ? '繼續戰鬥 ▶' : '下一句 ▶'}
-          </button>
+        <div class="dialogue-row">
+          <div class="dialogue-portrait-frame">
+            <img class="dialogue-portrait" src="${portraitUrl}" alt="${esc(line.speaker)}" />
+          </div>
+          <div class="dialogue-body">
+            <div class="dialogue-speaker">⚔️ ${esc(line.speaker)} ${raceBadge}</div>
+            <div class="dialogue-text">${esc(line.text)}</div>
+            <div class="dialogue-actions">
+              <button class="btn" id="btn-mid-dlg-skip">跳過對話</button>
+              <button class="btn btn-gold" id="btn-mid-dlg-next">
+                ${idx >= lines.length - 1 ? '繼續戰鬥 ▶' : '下一句 ▶'}
+              </button>
+            </div>
+          </div>
         </div>
       </div>
     `;

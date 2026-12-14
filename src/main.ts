@@ -1,4 +1,5 @@
 import './ui/styles.css';
+import { bgm } from './audio/bgm';
 import { sfx } from './audio/sfx';
 import { decideAIAction } from './core/ai';
 import {
@@ -304,6 +305,7 @@ function renderAll(): void {
 
   scene.syncUnits(state.units, state.activeUnitId);
   scene.setPrepDragEnabled(state.phase === 'prep');
+  bgm.playForPhase(state.phase, state.stageIndex);
   scene.showFacingArrows(
     state.phase === 'battle' && !animBusy && battleMode === 'facing' && active?.team === 'player'
       ? active.id
@@ -420,7 +422,9 @@ const hud = new TacticalHud(hudRoot, {
     scene.rotateRight();
   },
   onToggleMute: () => {
-    sfx.setMuted(!sfx.isMuted());
+    const nextMuted = !sfx.isMuted();
+    sfx.setMuted(nextMuted);
+    bgm.setMuted(nextMuted);
     renderAll();
   },
   onDialogueNext: () => {
@@ -816,6 +820,46 @@ scene.onTileClick = async (x, z) => {
     }
   }
 };
+
+// Unlock BGM on first user gesture (iOS Safari / mobile browsers)
+const unlockAudio = () => {
+  bgm.unlock();
+};
+window.addEventListener('pointerdown', unlockAudio, { passive: true });
+window.addEventListener('touchstart', unlockAudio, { passive: true });
+window.addEventListener('keydown', unlockAudio, { passive: true });
+
+// Strict iOS Safari UI zoom-lock (allows pinch-zoom ONLY inside #canvas-container)
+const isInsideCanvas = (target: EventTarget | null): boolean =>
+  target instanceof Node && canvasContainer.contains(target);
+
+document.addEventListener('gesturestart', (e) => e.preventDefault(), { passive: false });
+document.addEventListener('gesturechange', (e) => e.preventDefault(), { passive: false });
+document.addEventListener('gestureend', (e) => e.preventDefault(), { passive: false });
+
+document.addEventListener(
+  'touchstart',
+  (e) => {
+    if (e.touches.length > 1 && !isInsideCanvas(e.target)) {
+      e.preventDefault();
+    }
+  },
+  { passive: false }
+);
+
+let lastUiTouchEnd = 0;
+document.addEventListener(
+  'touchend',
+  (e) => {
+    if (isInsideCanvas(e.target)) return;
+    const now = Date.now();
+    if (now - lastUiTouchEnd < 300) {
+      e.preventDefault();
+    }
+    lastUiTouchEnd = now;
+  },
+  { passive: false }
+);
 
 window.addEventListener('keydown', (e) => {
   if (e.key === 'q' || e.key === 'Q') {
