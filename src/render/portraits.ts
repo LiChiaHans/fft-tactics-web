@@ -368,7 +368,39 @@ function drawPortraitCanvas(spec: PortraitSpec): HTMLCanvasElement {
   return canvas;
 }
 
+function getAssetPortraitPath(speaker: string, race?: RaceId, job?: JobId): string | null {
+  const s = speaker.trim();
+  if (s.includes('雷歐') || s.includes('雷恩')) return './assets/portraits/leon.jpg';
+  if (s.includes('莉莉絲') || s.includes('希爾薇亞')) return './assets/portraits/sylvia.jpg';
+  if (s.includes('卡爾') || s.includes('巴爾克')) return './assets/portraits/balk.jpg';
+  if (s.includes('零式') || s.includes('艾可')) return './assets/portraits/echo07.jpg';
+  if (s.includes('瓦爾德')) return './assets/portraits/boss_wald.jpg';
+  if (s.includes('星骸神偶')) return './assets/portraits/boss_astral_colossus.jpg';
+  if (s.includes('亞瑟') || s.includes('騎士') || s.includes('指揮官')) {
+    return './assets/portraits/enemy_imperial_knight.jpg';
+  }
+  if (s.includes('塞勒斯') || s.includes('大主教') || s.includes('法師')) {
+    return './assets/portraits/human_mage.jpg';
+  }
+  if (s.includes('九號機')) return './assets/portraits/unit9.jpg';
+  if (s.includes('弓手') || s.includes('獵人')) return './assets/portraits/enemy_imperial_archer.jpg';
+
+  if (job === 'hunter' && race === 'elf') return './assets/portraits/elf_hunter.jpg';
+  if (job === 'mage' || job === 'summoner' || job === 'alchemist') {
+    return './assets/portraits/human_mage.jpg';
+  }
+  if (race === 'elf') return './assets/portraits/sylvia.jpg';
+  if (race === 'beastfolk') return './assets/portraits/balk.jpg';
+  if (race === 'automaton') return './assets/portraits/echo07.jpg';
+  if (race === 'human') return './assets/portraits/leon.jpg';
+
+  return null;
+}
+
 export function getCharacterPortraitUrl(speaker: string, race?: RaceId, job?: JobId): string {
+  const assetPath = getAssetPortraitPath(speaker, race, job);
+  if (assetPath) return assetPath;
+
   const key = `${speaker}|${race ?? ''}|${job ?? ''}`;
   let url = portraitCache.get(key);
   if (!url) {
