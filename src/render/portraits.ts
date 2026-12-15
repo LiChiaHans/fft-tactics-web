@@ -374,18 +374,37 @@ function getAssetPortraitPath(speaker: string, race?: RaceId, job?: JobId): stri
   if (s.includes('莉莉絲') || s.includes('希爾薇亞')) return './assets/portraits/sylvia.jpg';
   if (s.includes('卡爾') || s.includes('巴爾克')) return './assets/portraits/balk.jpg';
   if (s.includes('零式') || s.includes('艾可')) return './assets/portraits/echo07.jpg';
+  if (s.includes('艾莉亞')) return './assets/portraits/aria.jpg';
+  if (s.includes('萊拉')) return './assets/portraits/lyra.jpg';
+  if (s.includes('加洛克')) return './assets/portraits/garok.jpg';
+  if (s.includes('九號機')) return './assets/portraits/unit9.jpg';
   if (s.includes('瓦爾德')) return './assets/portraits/boss_wald.jpg';
   if (s.includes('星骸神偶')) return './assets/portraits/boss_astral_colossus.jpg';
+  if (s.includes('塞勒斯') || s.includes('大主教') || s.includes('邪教')) {
+    return './assets/portraits/enemy_cult_mage.jpg';
+  }
+  if (s.includes('魔像')) return './assets/portraits/enemy_crystal_golem.jpg';
+  if (s.includes('暗影') || s.includes('刺客') || s.includes('盜賊')) {
+    return './assets/portraits/enemy_shadow_rogue.jpg';
+  }
+  if (s.includes('虛空') || s.includes('幻術')) {
+    return './assets/portraits/enemy_void_illusionist.jpg';
+  }
   if (s.includes('亞瑟') || s.includes('騎士') || s.includes('指揮官')) {
     return './assets/portraits/enemy_imperial_knight.jpg';
   }
-  if (s.includes('塞勒斯') || s.includes('大主教') || s.includes('法師')) {
-    return './assets/portraits/human_mage.jpg';
+  if (s.includes('弓手') || s.includes('獵人')) {
+    return './assets/portraits/enemy_imperial_archer.jpg';
   }
-  if (s.includes('九號機')) return './assets/portraits/unit9.jpg';
-  if (s.includes('弓手') || s.includes('獵人')) return './assets/portraits/enemy_imperial_archer.jpg';
+  if (s.includes('法師')) return './assets/portraits/human_mage.jpg';
 
   if (job === 'hunter' && race === 'elf') return './assets/portraits/elf_hunter.jpg';
+  if (job === 'wind_dancer') return './assets/portraits/lyra.jpg';
+  if (job === 'berserker') return './assets/portraits/garok.jpg';
+  if (job === 'knight' || job === 'paladin') return './assets/portraits/aria.jpg';
+  if (job === 'aether_gunner') return './assets/portraits/unit9.jpg';
+  if (job === 'thief' || job === 'sky_raider') return './assets/portraits/enemy_shadow_rogue.jpg';
+  if (job === 'illusionist') return './assets/portraits/enemy_void_illusionist.jpg';
   if (job === 'mage' || job === 'summoner' || job === 'alchemist') {
     return './assets/portraits/human_mage.jpg';
   }
