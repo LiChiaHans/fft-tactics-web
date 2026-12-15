@@ -15,6 +15,7 @@ import {
   executeMove,
   executeSkill,
   getAvailableSkills,
+  getLatestSaveSlotId,
   getTurnOrderPreview,
   hasStatus,
   isWorldNodeUnlocked,
@@ -32,6 +33,7 @@ import {
   startBattle,
   startNewGame,
   switchUnitJob,
+  toggleUnitDeployment,
   undoLastMove,
   unequipArmor,
   unequipWeapon,
@@ -303,7 +305,8 @@ function renderAll(): void {
     }
   }
 
-  scene.syncUnits(state.units, state.activeUnitId);
+  const visibleUnits = state.units.filter((u) => u.team === 'enemy' || u.deployed !== false);
+  scene.syncUnits(visibleUnits, state.activeUnitId);
   scene.setPrepDragEnabled(state.phase === 'prep');
   bgm.playForPhase(state.phase, state.stageIndex);
   scene.showFacingArrows(
@@ -329,6 +332,7 @@ function renderAll(): void {
     hasNextStage: state.stageIndex + 1 < STAGES.length,
     isMuted: sfx.isMuted(),
     saveSlots: listSaveSlots(),
+    latestSaveSlotId: getLatestSaveSlotId(),
     battleSpeed,
     midBattleDialogueLines,
     midBattleDialogueIndex,
@@ -664,6 +668,28 @@ const hud = new TacticalHud(hudRoot, {
       saveGame(state);
     } else {
       sfx.playUiClick();
+    }
+    renderAll();
+  },
+  onContinueLatest: () => {
+    const slotId = getLatestSaveSlotId();
+    if (slotId === null) return;
+    const loaded = loadFromSlot(slotId);
+    if (!loaded) return;
+    sfx.playUiClick();
+    state = loaded;
+    dialogueIndex = 0;
+    prepSelectedUnitId =
+      state.units.find((u) => u.team === 'player' && u.deployed !== false)?.id ?? null;
+    battleMode = 'idle';
+    scene.loadMap(state.map);
+    renderAll();
+  },
+  onToggleDeploy: (unitId: string) => {
+    sfx.playUiClick();
+    const res = toggleUnitDeployment(state, unitId);
+    if (res.ok) {
+      saveGame(state);
     }
     renderAll();
   },

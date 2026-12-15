@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 
-export type StageTheme = 'rainy_bridge' | 'crystal_canyon';
+export type StageTheme = 'rainy_bridge' | 'crystal_canyon' | 'cathedral' | 'astral_citadel';
 
 export type PropKind =
   | 'tree_pine'
@@ -131,7 +131,7 @@ export function getStageBackdropUrl(theme: StageTheme): string {
     mist.addColorStop(1, 'rgba(12, 19, 34, 0.78)');
     ctx.fillStyle = mist;
     ctx.fillRect(0, 182, W, H - 182);
-  } else {
+  } else if (theme === 'crystal_canyon') {
     // crystal_canyon: rich amethyst/indigo twilight with turquoise crystal aurora
     const sky = ctx.createLinearGradient(0, 0, 0, H);
     sky.addColorStop(0, '#140929');
@@ -199,6 +199,125 @@ export function getStageBackdropUrl(theme: StageTheme): string {
     abyss.addColorStop(1, 'rgba(15, 23, 42, 0.86)');
     ctx.fillStyle = abyss;
     ctx.fillRect(0, 195, W, H - 195);
+  } else if (theme === 'cathedral') {
+    // cathedral: stained-glass amber/crimson gothic arches, warm candle haze, towering pillars
+    const bg = ctx.createLinearGradient(0, 0, 0, H);
+    bg.addColorStop(0, '#140c14');
+    bg.addColorStop(0.42, '#2a1622');
+    bg.addColorStop(0.8, '#3b1e24');
+    bg.addColorStop(1, '#160d12');
+    ctx.fillStyle = bg;
+    ctx.fillRect(0, 0, W, H);
+
+    // Tall stained-glass gothic arch windows
+    const windowXs = [86, 256, 426];
+    for (const wx of windowXs) {
+      const glassGrad = ctx.createLinearGradient(wx, 28, wx, 215);
+      glassGrad.addColorStop(0, 'rgba(251, 191, 36, 0.72)');
+      glassGrad.addColorStop(0.45, 'rgba(220, 38, 38, 0.58)');
+      glassGrad.addColorStop(1, 'rgba(124, 45, 18, 0.35)');
+      ctx.fillStyle = glassGrad;
+      ctx.beginPath();
+      ctx.moveTo(wx - 34, 210);
+      ctx.lineTo(wx - 34, 92);
+      ctx.quadraticCurveTo(wx - 34, 42, wx, 26);
+      ctx.quadraticCurveTo(wx + 34, 42, wx + 34, 92);
+      ctx.lineTo(wx + 34, 210);
+      ctx.closePath();
+      ctx.fill();
+
+      // Rose window medallion
+      const rose = ctx.createRadialGradient(wx, 72, 2, wx, 72, 22);
+      rose.addColorStop(0, 'rgba(254, 240, 138, 0.92)');
+      rose.addColorStop(0.6, 'rgba(245, 158, 11, 0.45)');
+      rose.addColorStop(1, 'rgba(185, 28, 28, 0)');
+      ctx.fillStyle = rose;
+      ctx.beginPath();
+      ctx.arc(wx, 72, 22, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Gothic tracery mullions
+      ctx.fillStyle = 'rgba(20, 12, 20, 0.75)';
+      ctx.fillRect(wx - 2, 34, 4, 176);
+      ctx.fillRect(wx - 34, 128, 68, 4);
+    }
+
+    // Towering stone cathedral pillars
+    const pillarXs = [0, 148, 326, 476];
+    for (const pxPos of pillarXs) {
+      ctx.fillStyle = '#120b12';
+      ctx.fillRect(pxPos, 0, 36, H);
+      ctx.fillStyle = 'rgba(251, 191, 36, 0.14)';
+      ctx.fillRect(pxPos + 32, 0, 4, H);
+    }
+
+    // Warm golden candle haze along floor
+    const candleHaze = ctx.createLinearGradient(0, 178, 0, H);
+    candleHaze.addColorStop(0, 'rgba(251, 191, 36, 0)');
+    candleHaze.addColorStop(0.55, 'rgba(245, 158, 11, 0.24)');
+    candleHaze.addColorStop(1, 'rgba(20, 10, 14, 0.88)');
+    ctx.fillStyle = candleHaze;
+    ctx.fillRect(0, 178, W, H - 178);
+  } else {
+    // astral_citadel: cosmic deep-indigo/magenta astral vortex, shattered golden spires, starlight glow
+    const sky = ctx.createLinearGradient(0, 0, 0, H);
+    sky.addColorStop(0, '#09061a');
+    sky.addColorStop(0.45, '#1e1042');
+    sky.addColorStop(0.78, '#3b1459');
+    sky.addColorStop(1, '#0c0820');
+    ctx.fillStyle = sky;
+    ctx.fillRect(0, 0, W, H);
+
+    // Astral vortex core
+    const vortex = ctx.createRadialGradient(256, 108, 8, 256, 108, 165);
+    vortex.addColorStop(0, 'rgba(254, 240, 138, 0.85)');
+    vortex.addColorStop(0.22, 'rgba(217, 70, 239, 0.48)');
+    vortex.addColorStop(0.55, 'rgba(99, 102, 241, 0.25)');
+    vortex.addColorStop(1, 'rgba(15, 10, 36, 0)');
+    ctx.fillStyle = vortex;
+    ctx.beginPath();
+    ctx.arc(256, 108, 165, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Swirling astral ring bands
+    ctx.strokeStyle = 'rgba(250, 204, 21, 0.35)';
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.ellipse(256, 108, 128, 38, -0.18, 0, Math.PI * 2);
+    ctx.stroke();
+
+    ctx.strokeStyle = 'rgba(192, 132, 252, 0.38)';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.ellipse(256, 108, 92, 26, 0.24, 0, Math.PI * 2);
+    ctx.stroke();
+
+    // Shattered golden spires
+    const drawSpire = (x: number, y: number, w: number, h: number) => {
+      ctx.fillStyle = '#171033';
+      ctx.beginPath();
+      ctx.moveTo(x + w * 0.5, y);
+      ctx.lineTo(x + w, y + h);
+      ctx.lineTo(x, y + h);
+      ctx.closePath();
+      ctx.fill();
+
+      ctx.fillStyle = 'rgba(251, 191, 36, 0.65)';
+      ctx.fillRect(x + w * 0.46, y + h * 0.18, Math.max(2, w * 0.08), h * 0.65);
+    };
+
+    drawSpire(48, 86, 36, 148);
+    drawSpire(138, 118, 28, 124);
+    drawSpire(344, 112, 30, 130);
+    drawSpire(422, 80, 38, 156);
+
+    // Abyssal starlight mist
+    const mist = ctx.createLinearGradient(0, 192, 0, H);
+    mist.addColorStop(0, 'rgba(192, 132, 252, 0)');
+    mist.addColorStop(0.55, 'rgba(168, 85, 247, 0.22)');
+    mist.addColorStop(1, 'rgba(9, 6, 26, 0.88)');
+    ctx.fillStyle = mist;
+    ctx.fillRect(0, 192, W, H - 192);
   }
 
   // Blur pass onto final canvas
@@ -209,7 +328,13 @@ export function getStageBackdropUrl(theme: StageTheme): string {
 
   // Soft atmospheric bokeh orbs
   const orbColor =
-    theme === 'rainy_bridge' ? 'rgba(253, 230, 138, 0.14)' : 'rgba(103, 232, 249, 0.18)';
+    theme === 'rainy_bridge'
+      ? 'rgba(253, 230, 138, 0.14)'
+      : theme === 'cathedral'
+      ? 'rgba(251, 191, 36, 0.20)'
+      : theme === 'astral_citadel'
+      ? 'rgba(232, 121, 249, 0.20)'
+      : 'rgba(103, 232, 249, 0.18)';
   const orbPositions = [
     [72, 85, 18],
     [188, 134, 24],

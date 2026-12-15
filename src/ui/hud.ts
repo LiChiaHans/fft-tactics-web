@@ -73,6 +73,7 @@ export interface HudRenderContext {
   midBattleDialogueLines?: DialogueLine[] | null;
   midBattleDialogueIndex?: number;
   saveSlots?: Array<SaveSlotSummary | null>;
+  latestSaveSlotId?: number | null;
 }
 
 export interface HudCallbacks {
@@ -83,6 +84,7 @@ export interface HudCallbacks {
   onToggleSpeed?: () => void;
   onToggleMute: () => void;
   onNewGame?: () => void;
+  onContinueLatest?: () => void;
   onLoadSlot?: (slotId: number) => void;
   onSaveSlot?: (slotId: number) => void;
   onDeleteSlot?: (slotId: number) => void;
@@ -92,6 +94,7 @@ export interface HudCallbacks {
   onMidDialogueNext?: () => void;
   onMidDialogueSkip?: () => void;
   onPrepSelectUnit: (unitId: string) => void;
+  onToggleDeploy?: (unitId: string) => void;
   onPrepChangeJob: (unitId: string, jobId: JobId) => void;
   onPrepChangeWeapon: (unitId: string, weaponId: string) => void;
   onPrepChangeArmor: (unitId: string, armorId: string) => void;
@@ -143,6 +146,11 @@ function getFacingLabel(f: Facing): string {
     case 3:
       return '西 (-X)';
   }
+}
+
+function formatStatDelta(label: string, delta: number): string {
+  if (delta === 0) return '';
+  return `${label}${delta > 0 ? `+${delta}` : `${delta}`}`;
 }
 
 function getUnitPortraitUrl(unit: UnitState): string {
@@ -215,6 +223,9 @@ export class TacticalHud {
   private tavernOpen = false;
   private tavernTab: 'weapon' | 'armor' | 'item' | 'recruit' = 'weapon';
   private prepDrawerOpen = false;
+  private battleLogOpen = false;
+  private skillFilter: 'all' | 'innate' | 'subjob' | 'equip' | 'mastered' = 'all';
+  private prologueTipDismissed = false;
   private lastCtx: HudRenderContext | null = null;
 
   constructor(root: HTMLElement, callbacks: HudCallbacks) {
@@ -273,6 +284,7 @@ export class TacticalHud {
 
   private renderTitleScreen(ctx: HudRenderContext): string {
     const heroes = ctx.state.units.filter((u) => u.team === 'player').slice(0, 4);
+    const hasContinue = ctx.latestSaveSlotId != null;
     return `
       <div class="title-screen">
         <div class="panel title-card">
@@ -285,11 +297,12 @@ export class TacticalHud {
               .join('')}
           </div>
           <div>
-            <div class="title-heading">星紋斷章：艾爾多利亞戰記</div>
+            <div class="title-heading">星紋斷章：艾爾多利亞戰記 <span class="badge badge-gold" style="vertical-align:middle;font-size:11px;letter-spacing:0;">v2.1</span></div>
             <div class="title-sub">FFT-STYLE 3D HD-2D TACTICAL RPG</div>
           </div>
           <div class="title-menu">
-            <button class="btn btn-gold" id="btn-new-game">⚔️ 開新遊戲</button>
+            ${hasContinue ? `<button class="btn btn-gold" id="btn-continue-latest">▶ 繼續冒險</button>` : ''}
+            <button class="btn ${hasContinue ? 'btn-primary' : 'btn-gold'}" id="btn-new-game">⚔️ 開新遊戲</button>
             <button class="btn btn-primary" id="btn-title-load">📂 讀取存檔</button>
             <button class="btn" id="btn-title-compendium">📖 冒險圖鑑</button>
             <button class="btn" id="btn-title-mute">${ctx.isMuted ? '🔇 音效：關閉' : '🔊 音效：開啟'}</button>
@@ -301,6 +314,14 @@ export class TacticalHud {
 
   private renderTopBar(ctx: HudRenderContext): string {
     const { state, turnOrderPreview, isMuted } = ctx;
+    const vc = state.map.victoryCondition;
+    const vcText = vc
+      ? vc.type === 'survive' && state.phase === 'battle' && vc.surviveTurns
+        ? `🏆 ${vc.label} (${state.turnCount}/${vc.surviveTurns} 回合)`
+        : `🏆 ${vc.label}`
+      : '';
+    const vcBadge = vcText ? `<span class="badge badge-gold">${esc(vcText)}</span>` : '';
+
     const ctHtml =
       state.phase === 'battle'
         ? `<div class="ct-strip">
@@ -334,7 +355,10 @@ export class TacticalHud {
       <div class="panel top-bar">
         <div class="stage-title">
           <h1>${state.phase === 'worldmap' ? '艾爾多利亞・戰略地圖' : esc(state.map.name)}${state.phase === 'battle' ? ` · 第 ${state.turnCount} 回合` : ''}</h1>
-          <span>${state.phase === 'worldmap' ? `已通關 ${state.completedStages.length} / ${STAGES.length} 關` : esc(state.map.subtitle)}</span>
+          <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+            <span>${state.phase === 'worldmap' ? `已通關 ${state.completedStages.length} / ${STAGES.length} 關` : esc(state.map.subtitle)}</span>
+            ${state.phase === 'prep' || state.phase === 'battle' ? vcBadge : ''}
+          </div>
         </div>
         ${ctHtml}
         <div class="camera-controls">
@@ -354,7 +378,8 @@ export class TacticalHud {
           }
           ${
             state.phase === 'battle'
-              ? `<button class="btn ${ctx.battleSpeed === 2 ? 'btn-active' : ''}" id="btn-speed-toggle" title="戰鬥速度">⏩ ${ctx.battleSpeed === 2 ? '2x' : '1x'}</button>`
+              ? `<button class="btn ${ctx.battleSpeed === 2 ? 'btn-active' : ''}" id="btn-speed-toggle" title="戰鬥速度">⏩ ${ctx.battleSpeed === 2 ? '2x' : '1x'}</button>
+                 <button class="btn ${this.battleLogOpen ? 'btn-active' : ''}" id="btn-toggle-battle-log" title="戰鬥紀錄">📜 紀錄</button>`
               : ''
           }
           <button class="btn" id="btn-mute" title="BGM / 音效開關">${isMuted ? '🔇' : '🎵'}</button>
@@ -450,10 +475,13 @@ export class TacticalHud {
         const compatible = w.allowedJobs.includes(selected.job);
         const wSkillId = w.jobSkillMap[selected.job];
         const wSkillName = wSkillId ? SKILLS[wSkillId]?.name : '無專屬技';
+        const dAtk = w.atk - (currentWeapon?.atk ?? 0);
+        const dMag = w.mag - (currentWeapon?.mag ?? 0);
+        const deltas = [formatStatDelta('ΔATK ', dAtk), formatStatDelta('ΔMAG ', dMag)].filter(Boolean).join(' ');
         return `<option value="${wid}" ${wid === selected.weaponId ? 'selected' : ''} ${
           !compatible ? 'disabled' : ''
         }>
-          ${esc(w.name)} (${compatible ? `共鳴: ${esc(wSkillName)}` : '此職業不可裝備'})
+          ${esc(w.name)} (${compatible ? `共鳴: ${esc(wSkillName)}${deltas ? ` · ${deltas}` : ''}` : '此職業不可裝備'})
         </option>`;
       })
       .join('');
@@ -462,8 +490,11 @@ export class TacticalHud {
       .map((aid) => {
         const a = ARMORS[aid];
         if (!a) return '';
+        const dDef = a.def - (currentArmor?.def ?? 0);
+        const dMdef = a.mdef - (currentArmor?.mdef ?? 0);
+        const deltas = [formatStatDelta('ΔDEF ', dDef), formatStatDelta('ΔMDEF ', dMdef)].filter(Boolean).join(' ');
         return `<option value="${aid}" ${aid === selected.armorId ? 'selected' : ''}>
-          ${esc(a.name)} (DEF+${a.def} MDEF+${a.mdef}${a.grantsFly ? ' · 賦予飛行' : ''})
+          ${esc(a.name)} (DEF+${a.def} MDEF+${a.mdef}${deltas ? ` · ${deltas}` : ''}${a.grantsFly ? ' · 賦予飛行' : ''})
         </option>`;
       })
       .join('');
@@ -524,35 +555,42 @@ export class TacticalHud {
     const currentReaction = selected.reactionSkillId ? REACTION_SKILLS[selected.reactionSkillId] : null;
     const currentPassive = selected.passiveSkillId ? PASSIVE_SKILLS[selected.passiveSkillId] : null;
 
+    const deployedCount = playerUnits.filter((u) => u.deployed !== false).length;
+
     return `
       <button class="btn btn-gold prep-mobile-toggle" id="btn-toggle-prep-drawer">
         ${this.prepDrawerOpen ? '▼ 收合整備面板（拖曳角色）' : `▲ 展開整備：${esc(selected.name)}`}
       </button>
       <div class="panel prep-sidebar-left ${this.prepDrawerOpen ? 'drawer-open' : ''}">
-        <div style="font-size:13px;font-weight:700;color:var(--accent-gold);margin-bottom:2px;">
-          我方出戰隊伍 (${playerUnits.length})
+        <div style="display:flex;justify-content:space-between;align-items:center;font-size:13px;font-weight:700;color:var(--accent-gold);margin-bottom:2px;">
+          <span>我方隊伍 (${playerUnits.length})</span>
+          <span class="badge badge-green">出戰中 (${deployedCount}/4)</span>
         </div>
         <div class="prep-drag-hint">⚔️ 可直接拖曳角色調整部署站位（可與隊友互換）</div>
         ${playerUnits
           .map(
-            (u) => `
+            (u) => {
+              const isDep = u.deployed !== false;
+              return `
           <div class="party-slot ${u.id === selected.id ? 'selected' : ''}" data-prep-unit="${esc(u.id)}">
             <div class="icon-row">
               <img class="px-portrait" src="${getUnitPortraitUrl(u)}" alt="${esc(u.name)}" />
               <div style="flex:1;min-width:0;">
-                <div style="display:flex;justify-content:space-between;font-weight:700;font-size:13px;">
+                <div style="display:flex;justify-content:space-between;align-items:center;font-weight:700;font-size:13px;gap:4px;">
                   <span>${esc(u.name)}</span>
-                  ${u.canFly ? '<span class="badge">飛行</span>' : ''}
+                  <span class="badge ${isDep ? 'badge-green' : ''}">${isDep ? '出戰中' : '候補'}</span>
                 </div>
                 <div style="font-size:11px;color:var(--text-muted);margin-top:2px;">
-                  ${esc(getRaceLabel(u))} · ${esc(JOBS[u.job].name)}
+                  ${esc(getRaceLabel(u))} · ${esc(JOBS[u.job].name)}${u.canFly ? ' · 飛行' : ''}
                 </div>
-                <div style="font-size:11px;color:#93c5fd;margin-top:2px;">
-                  HP ${u.stats.maxHp} / MP ${u.stats.maxMp} / 移動 ${u.stats.move}
+                <div style="display:flex;justify-content:space-between;align-items:center;font-size:11px;color:#93c5fd;margin-top:3px;">
+                  <span>HP ${u.stats.maxHp} / MP ${u.stats.maxMp}</span>
+                  <button class="btn" data-toggle-deploy="${esc(u.id)}" style="padding:1px 6px;font-size:10px;">${isDep ? '下陣' : '上陣'}</button>
                 </div>
               </div>
             </div>
-          </div>`
+          </div>`;
+            }
           )
           .join('')}
         <div class="prep-box" style="margin-top:auto;">
@@ -567,7 +605,7 @@ export class TacticalHud {
       <div class="panel prep-sidebar-right ${this.prepDrawerOpen ? 'drawer-open' : ''}">
         <div class="icon-row" style="justify-content:space-between;">
           <div class="icon-row">
-            <img class="px-portrait" src="${getUnitPortraitUrl(selected)}" alt="${esc(selected.name)}" />
+            <img class="px-portrait painted-portrait" src="${getCharacterPortraitUrl(selected.name, selected.race, selected.job)}" alt="${esc(selected.name)}" />
             <div>
               <div style="font-size:16px;font-weight:800;">${esc(selected.name)} <span class="badge badge-gold">Lv.${selected.level}</span></div>
               <div style="font-size:12px;color:var(--text-muted);">${esc(getRaceLabel(selected))}</div>
@@ -969,7 +1007,34 @@ export class TacticalHud {
           )
         : '';
 
-    return `${unitCardHtml}${previewHtml}${actionMenuHtml}${midDlgHtml}`;
+    const tipHtml =
+      state.stageIndex === 0 && state.turnCount <= 2 && !this.prologueTipDismissed
+        ? `<div class="panel tactical-tip-banner">
+            <span>💡 戰術提示：繞背攻擊傷害 1.35× · 待機時可點 3D 箭頭調整朝向 · 重複施放武器/防具技可永久精通！</span>
+            <button class="btn" id="btn-dismiss-tip" style="padding:2px 7px;font-size:11px;">✕</button>
+          </div>`
+        : '';
+
+    const battleLogHtml = this.battleLogOpen
+      ? `<div class="panel battle-log-panel">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;">
+            <strong style="font-size:12px;color:var(--accent-gold);">📜 戰鬥紀錄</strong>
+            <button class="btn" id="btn-close-battle-log" style="padding:1px 6px;font-size:11px;">✕</button>
+          </div>
+          <div class="battle-log-list">
+            ${
+              state.battleLog && state.battleLog.length > 0
+                ? [...state.battleLog]
+                    .reverse()
+                    .map((line) => `<div class="battle-log-item">${esc(line)}</div>`)
+                    .join('')
+                : '<div style="color:var(--text-muted);font-size:11px;">尚無戰鬥紀錄</div>'
+            }
+          </div>
+        </div>`
+      : '';
+
+    return `${tipHtml}${battleLogHtml}${unitCardHtml}${previewHtml}${actionMenuHtml}${midDlgHtml}`;
   }
 
   private renderMidBattleDialogue(
@@ -1018,7 +1083,7 @@ export class TacticalHud {
     return `
       <div class="panel unit-card">
         <div class="icon-row" style="margin-bottom:6px;">
-          <img class="px-portrait" src="${getUnitPortraitUrl(unit)}" alt="${esc(unit.name)}" />
+          <img class="px-portrait painted-portrait" src="${getCharacterPortraitUrl(unit.name, unit.race, unit.job)}" alt="${esc(unit.name)}" />
           <div style="flex:1;min-width:0;">
             <div class="unit-card-header" style="margin-bottom:2px;">
               <span class="unit-card-name">${esc(unit.name)} <span class="badge badge-gold">Lv.${unit.level}</span></span>
@@ -1125,10 +1190,36 @@ export class TacticalHud {
 
     let subPanel = '';
     if (battleMode === 'skill') {
+      const filterPills: Array<{
+        id: 'all' | 'innate' | 'subjob' | 'equip' | 'mastered';
+        label: string;
+      }> = [
+        { id: 'all', label: '全部' },
+        { id: 'innate', label: '本職' },
+        { id: 'subjob', label: '副職' },
+        { id: 'equip', label: '裝備' },
+        { id: 'mastered', label: '★精通' },
+      ];
+      const filteredSkills = availableSkills.filter((entry) => {
+        if (this.skillFilter === 'all') return true;
+        if (this.skillFilter === 'equip') return entry.source === 'weapon' || entry.source === 'armor';
+        return entry.source === this.skillFilter;
+      });
       subPanel = `
+        <div class="skill-filter-pills">
+          ${filterPills
+            .map(
+              (p) =>
+                `<button class="btn ${this.skillFilter === p.id ? 'btn-gold' : ''}" data-skill-filter="${p.id}">${p.label}</button>`
+            )
+            .join('')}
+        </div>
         <div class="sub-list">
-          ${availableSkills
-            .map((entry) => {
+          ${
+            filteredSkills.length === 0
+              ? '<div style="font-size:12px;color:var(--text-muted);padding:6px;">此分類目前無可用技能</div>'
+              : filteredSkills
+                  .map((entry) => {
               const s = SKILLS[entry.skillId];
               if (!s) return '';
               const effMp = getEffectiveMpCost(unit, s);
@@ -1155,8 +1246,9 @@ export class TacticalHud {
                   </div>
                   <div class="skill-item-desc">${esc(s.description)}</div>
                 </button>`;
-            })
-            .join('')}
+                  })
+                  .join('')
+          }
         </div>`;
     } else if (battleMode === 'item') {
       const items = Object.entries(state.inventory).filter(([, c]) => c > 0);
@@ -1786,21 +1878,12 @@ export class TacticalHud {
         const recruited = state.recruitedIds.includes(r.id);
         const canAfford = state.gold >= r.cost;
         const jobDef = JOBS[r.startingJob];
-        const wType = jobDef.allowedWeapons[0] ?? 'sword';
-        const spriteUrl = getUnitSpriteDataUrl(
-          r.race,
-          r.subRace,
-          r.startingJob,
-          wType,
-          'player',
-          'idle1'
-        );
         const raceName = RACES[r.race]?.name ?? r.race;
         const disabled = recruited || !canAfford;
         return `
           <div class="backpack-card" style="justify-content:space-between;">
             <div class="icon-row" style="align-items:flex-start;flex:1;">
-              <img class="px-portrait" src="${spriteUrl}" alt="${esc(r.name)}" />
+              <img class="px-portrait painted-portrait" src="${getCharacterPortraitUrl(r.name, r.race, r.startingJob)}" alt="${esc(r.name)}" />
               <div style="min-width:0;">
                 <strong style="font-size:13px;">${esc(r.name)}</strong>
                 <div style="font-size:11px;color:#93c5fd;margin-top:2px;">${esc(raceName)} · ${esc(jobDef.name)}</div>
@@ -1816,6 +1899,11 @@ export class TacticalHud {
           </div>`;
       }).join('');
     } else {
+      const playerRef =
+        state.units.find((u) => u.id === ctx.prepSelectedUnitId && u.team === 'player') ??
+        state.units.find((u) => u.team === 'player');
+      const refWeapon = playerRef ? WEAPONS[playerRef.weaponId] : null;
+      const refArmor = playerRef ? ARMORS[playerRef.armorId] : null;
       const entries = TAVERN_CATALOG.filter((e) => e.kind === this.tavernTab);
       cardsHtml = entries
         .map((entry, idx) => {
@@ -1829,17 +1917,23 @@ export class TacticalHud {
           if (entry.kind === 'weapon' && WEAPONS[entry.id]) {
             const w = WEAPONS[entry.id];
             const wSkl = w.defaultSkillId ? SKILLS[w.defaultSkillId] : null;
+            const dAtk = w.atk - (refWeapon?.atk ?? 0);
+            const dMag = w.mag - (refWeapon?.mag ?? 0);
+            const deltas = [formatStatDelta('ΔATK ', dAtk), formatStatDelta('ΔMAG ', dMag)].filter(Boolean).join(' ');
             name = w.name;
             desc = wSkl ? `專屬技【${wSkl.name}】：${wSkl.description}` : w.description;
-            statsText = `攻擊+${w.atk} 魔攻+${w.mag} 射程 ${w.rangeMin}-${w.rangeMax}`;
+            statsText = `攻擊+${w.atk} 魔攻+${w.mag} 射程 ${w.rangeMin}-${w.rangeMax}${deltas ? ` (${deltas})` : ''}`;
             iconUrl = getWeaponIconUrl(w.weaponType, w.colorHex);
             alreadyOwned = state.ownedWeapons.includes(entry.id);
           } else if (entry.kind === 'armor' && ARMORS[entry.id]) {
             const a = ARMORS[entry.id];
             const aSkl = SKILLS[a.armorSkillId];
+            const dDef = a.def - (refArmor?.def ?? 0);
+            const dMdef = a.mdef - (refArmor?.mdef ?? 0);
+            const deltas = [formatStatDelta('ΔDEF ', dDef), formatStatDelta('ΔMDEF ', dMdef)].filter(Boolean).join(' ');
             name = a.name;
             desc = aSkl ? `防具技【${aSkl.name}】：${aSkl.description}` : a.description;
-            statsText = `防禦+${a.def} 魔防+${a.mdef}${a.grantsFly ? ' · 賦予飛行' : ''}`;
+            statsText = `防禦+${a.def} 魔防+${a.mdef}${a.grantsFly ? ' · 賦予飛行' : ''}${deltas ? ` (${deltas})` : ''}`;
             iconUrl = getArmorIconUrl(entry.id);
             alreadyOwned = state.ownedArmors.includes(entry.id);
           } else if (entry.kind === 'item' && ITEMS[entry.id]) {
@@ -1915,6 +2009,7 @@ export class TacticalHud {
     q('btn-title-mute')?.addEventListener('click', () => this.cb.onToggleMute());
     q('btn-start-battle')?.addEventListener('click', () => this.cb.onStartBattle());
     q('btn-new-game')?.addEventListener('click', () => this.cb.onNewGame?.());
+    q('btn-continue-latest')?.addEventListener('click', () => this.cb.onContinueLatest?.());
     q('btn-return-title')?.addEventListener('click', () => this.cb.onReturnTitle?.());
     q('btn-open-worldmap')?.addEventListener('click', () => this.cb.onOpenWorldMap?.());
 
@@ -2086,6 +2181,14 @@ export class TacticalHud {
     });
 
     // Prep events
+    this.root.querySelectorAll('[data-toggle-deploy]').forEach((el) => {
+      el.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const uid = el.getAttribute('data-toggle-deploy');
+        if (uid) this.cb.onToggleDeploy?.(uid);
+      });
+    });
+
     this.root.querySelectorAll('[data-prep-unit]').forEach((el) => {
       el.addEventListener('click', () => {
         const uid = el.getAttribute('data-prep-unit');
@@ -2184,6 +2287,33 @@ export class TacticalHud {
     q('btn-undo-move')?.addEventListener('click', () => this.cb.onUndoMove?.());
     q('btn-cancel-mode')?.addEventListener('click', () => this.cb.onSelectActionMode('idle'));
     q('btn-cancel-performing')?.addEventListener('click', () => this.cb.onCancelPerforming?.());
+    q('btn-toggle-battle-log')?.addEventListener('click', () => {
+      this.battleLogOpen = !this.battleLogOpen;
+      if (this.lastCtx) this.render(this.lastCtx);
+    });
+    q('btn-close-battle-log')?.addEventListener('click', () => {
+      this.battleLogOpen = false;
+      if (this.lastCtx) this.render(this.lastCtx);
+    });
+    q('btn-dismiss-tip')?.addEventListener('click', () => {
+      this.prologueTipDismissed = true;
+      if (this.lastCtx) this.render(this.lastCtx);
+    });
+    this.root.querySelectorAll('[data-skill-filter]').forEach((el) => {
+      el.addEventListener('click', () => {
+        const f = el.getAttribute('data-skill-filter') as
+          | 'all'
+          | 'innate'
+          | 'subjob'
+          | 'equip'
+          | 'mastered'
+          | null;
+        if (f) {
+          this.skillFilter = f;
+          if (this.lastCtx) this.render(this.lastCtx);
+        }
+      });
+    });
 
     this.root.querySelectorAll('[data-skill-id]').forEach((el) => {
       el.addEventListener('click', () => {

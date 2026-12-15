@@ -983,4 +983,115 @@ runTest('Tavern recruitHeroFromTavern & 7-stage World Map completeness', () => {
   assert.equal(dupRes.ok, false, 'Cannot recruit same hero twice');
 });
 
+// 33. defeat_boss & survive victory conditions in checkBattleEnd
+runTest('Victory conditions: defeat_boss wins immediately on boss death; survive wins at surviveTurns', () => {
+  // Stage 1: defeat_boss
+  const s1 = core.createInitialBattleState(1);
+  s1.phase = 'battle';
+  const vc1 = s1.map.victoryCondition;
+  assert.ok(vc1 && vc1.type === 'defeat_boss' && vc1.bossId, 'Stage 1 has defeat_boss victoryCondition');
+  const boss = s1.units.find((u) => u.id === vc1.bossId);
+  const grunt = s1.units.find((u) => u.team === 'enemy' && u.id !== vc1.bossId);
+  assert.ok(boss && grunt && grunt.alive);
+
+  boss.alive = false;
+  boss.stats.hp = 0;
+  const ev1 = [];
+  core.checkBattleEnd(s1, ev1);
+  assert.equal(s1.phase, 'victory', 'defeat_boss triggers victory immediately even if other enemies remain alive');
+
+  // Stage 3: survive
+  const s3 = core.createInitialBattleState(3);
+  s3.phase = 'battle';
+  const vc3 = s3.map.victoryCondition;
+  assert.ok(vc3 && vc3.type === 'survive' && vc3.surviveTurns, 'Stage 3 has survive victoryCondition');
+  s3.turnCount = vc3.surviveTurns - 1;
+  core.checkBattleEnd(s3, []);
+  assert.equal(s3.phase, 'battle', 'survive does not trigger before surviveTurns');
+  s3.turnCount = vc3.surviveTurns;
+  core.checkBattleEnd(s3, []);
+  assert.equal(s3.phase, 'victory', 'survive triggers victory at surviveTurns');
+});
+
+// 34. toggleUnitDeployment (min 1 / max 4 cap, benched units excluded from combat)
+runTest('toggleUnitDeployment enforces min 1 / max 4 cap and excludes benched units from battle', () => {
+  const state = core.startNewGame();
+  const recruit = core.TAVERN_RECRUITS[0];
+  state.gold = recruit.cost + 100;
+  core.recruitHeroFromTavern(state, recruit.id);
+
+  const players = state.units.filter((u) => u.team === 'player');
+  assert.equal(players.length, 5, '5 total player units after recruiting');
+  const deployedCount = () => state.units.filter((u) => u.team === 'player' && u.deployed !== false).length;
+  assert.equal(deployedCount(), 4, '5th recruited hero starts benched (max 4 deployed)');
+
+  // Trying to deploy the 5th while 4 are already deployed should fail
+  const benched = players.find((u) => u.deployed === false);
+  assert.ok(benched);
+  assert.equal(core.toggleUnitDeployment(state, benched.id).ok, false, 'Cannot exceed max 4 deployed');
+
+  // Bench one active unit -> 3 deployed -> now deploying benched succeeds -> 4 deployed
+  const active = players.find((u) => u.deployed !== false);
+  assert.ok(active);
+  assert.equal(core.toggleUnitDeployment(state, active.id).ok, true, 'Can bench 1 active unit');
+  assert.equal(deployedCount(), 3);
+  assert.equal(core.toggleUnitDeployment(state, benched.id).ok, true, 'Can deploy benched unit when < 4');
+  assert.equal(deployedCount(), 4);
+
+  // Bench 3 units down to 1 -> cannot bench the last remaining deployed unit (min 1)
+  const actives = state.units.filter((u) => u.team === 'player' && u.deployed !== false);
+  core.toggleUnitDeployment(state, actives[0].id);
+  core.toggleUnitDeployment(state, actives[1].id);
+  core.toggleUnitDeployment(state, actives[2].id);
+  assert.equal(deployedCount(), 1);
+  assert.equal(core.toggleUnitDeployment(state, actives[3].id).ok, false, 'Cannot bench last deployed unit (min 1)');
+
+  // Benched unit should not get turns in startBattle
+  core.startBattle(state);
+  const turnOrder = core.getTurnOrderPreview(state, 10);
+  const benchedIds = new Set(state.units.filter((u) => u.team === 'player' && u.deployed === false).map((u) => u.id));
+  for (const u of turnOrder) {
+    assert.equal(benchedIds.has(u.id), false, 'Benched unit is excluded from battle turn order');
+  }
+});
+
+// 35. battleLog recording (capped at 15) & getLatestSaveSlotId
+runTest('battleLog records events (capped at 15) & getLatestSaveSlotId returns most recent slot', () => {
+  const store = new Map();
+  globalThis.localStorage = {
+    getItem: (k) => (store.has(k) ? store.get(k) : null),
+    setItem: (k, v) => { store.set(k, String(v)); },
+    removeItem: (k) => { store.delete(k); },
+    clear: () => { store.clear(); },
+  };
+
+  assert.equal(core.getLatestSaveSlotId(), null, 'getLatestSaveSlotId is null when all slots empty');
+
+  const state = core.startNewGame();
+  state.phase = 'battle';
+  const rein = state.units.find((u) => u.team === 'player' && u.race === 'human');
+  const enemy = state.units.find((u) => u.team === 'enemy');
+  assert.ok(rein && enemy);
+  rein.x = enemy.x - 1;
+  rein.z = enemy.z;
+  enemy.stats.hp = 9999;
+  enemy.stats.maxHp = 9999;
+
+  for (let i = 0; i < 20; i++) {
+    rein.hasActed = false;
+    core.executeBasicAttack(state, rein.id, enemy.x, enemy.z);
+  }
+  assert.ok(state.battleLog.length > 0 && state.battleLog.length <= 15, `battleLog recorded and capped at 15 (len=${state.battleLog.length})`);
+
+  // Save to slot 0 with older timestamp, slot 2 with newer timestamp
+  core.saveToSlot(state, 0);
+  const key0 = [...store.keys()][0];
+  assert.ok(key0, 'slot 0 key stored');
+  const raw0 = JSON.parse(store.get(key0));
+  raw0.savedAtMs = 1000;
+  store.set(key0, JSON.stringify(raw0));
+  core.saveToSlot(state, 2);
+  assert.equal(core.getLatestSaveSlotId(), 2, 'getLatestSaveSlotId returns newest saved slot (2)');
+});
+
 console.log(`\nAll ${passed} headless core tests passed!`);

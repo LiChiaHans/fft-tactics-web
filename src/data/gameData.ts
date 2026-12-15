@@ -2008,6 +2008,7 @@ export const STAGES: MapData[] = [
     width: 10,
     depth: 10,
     statScale: { hp: 0.62, atk: 0.70, def: 0.75 },
+    victoryCondition: { type: 'rout', label: '全滅所有敵軍' },
     tiles: makeGrid(10, 10, (x, z) => {
       // 中央深淵帶 (z=4, z=5)，僅 x=4,5 為石橋
       if ((z === 4 || z === 5) && x !== 4 && x !== 5) {
@@ -2130,6 +2131,7 @@ export const STAGES: MapData[] = [
     width: 11,
     depth: 11,
     statScale: { hp: 0.76, atk: 0.80, def: 0.85 },
+    victoryCondition: { type: 'defeat_boss', bossId: 'enm_2_boss', label: '擊破執政官・瓦爾德' },
     tiles: makeGrid(11, 11, (x, z) => {
       // 中央星晶祭壇
       if (x >= 4 && x <= 6 && z >= 4 && z <= 6) {
@@ -2263,6 +2265,7 @@ export const STAGES: MapData[] = [
     width: 10,
     depth: 10,
     statScale: { hp: 0.78, atk: 0.82, def: 0.85 },
+    victoryCondition: { type: 'rout', label: '全滅迷霧盜賊團' },
     tiles: makeGrid(10, 10, (x, z) => {
       if ((x === 4 || x === 5) && z >= 3 && z <= 6) {
         return { height: 2, terrain: 'stone' };
@@ -2358,6 +2361,7 @@ export const STAGES: MapData[] = [
     width: 10,
     depth: 10,
     statScale: { hp: 0.85, atk: 0.88, def: 0.90 },
+    victoryCondition: { type: 'survive', surviveTurns: 6, label: '堅守試煉 6 回合（或全滅敵軍）' },
     tiles: makeGrid(10, 10, (x, z) => {
       if (x >= 3 && x <= 6 && z >= 2 && z <= 5) {
         return { height: 3, terrain: 'crystal' };
@@ -2436,6 +2440,7 @@ export const STAGES: MapData[] = [
     width: 11,
     depth: 11,
     statScale: { hp: 0.90, atk: 0.92, def: 0.92 },
+    victoryCondition: { type: 'defeat_boss', bossId: 'enm_5_commander', label: '擊破聖城指揮官・亞瑟' },
     tiles: makeGrid(11, 11, (x, z) => {
       if (z <= 2) return { height: 4, terrain: 'stone' };
       if (z === 3 || z === 4) return { height: 3, terrain: 'stone' };
@@ -2546,6 +2551,7 @@ export const STAGES: MapData[] = [
     width: 11,
     depth: 11,
     statScale: { hp: 0.96, atk: 0.96, def: 0.96 },
+    victoryCondition: { type: 'defeat_boss', bossId: 'enm_6_archbishop', label: '擊破大主教・塞勒斯' },
     tiles: makeGrid(11, 11, (x, z) => {
       if (z <= 2 && x >= 3 && x <= 7) return { height: 4, terrain: 'crystal' };
       if ((x === 3 || x === 7) && z >= 4 && z <= 6) {
@@ -2652,6 +2658,7 @@ export const STAGES: MapData[] = [
     width: 12,
     depth: 12,
     statScale: { hp: 1.0, atk: 1.0, def: 1.0 },
+    victoryCondition: { type: 'defeat_boss', bossId: 'enm_7_god_idol', label: '擊破星骸神偶・阿爾法' },
     tiles: makeGrid(12, 12, (x, z) => {
       if (x >= 4 && x <= 7 && z >= 2 && z <= 5) return { height: 4, terrain: 'crystal' };
       if (z === 7 && (x <= 2 || x >= 9)) return { height: 0, terrain: 'chasm', walkable: false, flyable: true };

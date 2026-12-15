@@ -1303,6 +1303,68 @@ body,
   background: rgba(196, 174, 138, 0.88);
 }
 
+.px-portrait.painted-portrait {
+  object-fit: cover;
+  image-rendering: auto;
+  padding: 0;
+}
+
+.tactical-tip-banner {
+  position: absolute;
+  top: calc(74px + env(safe-area-inset-top));
+  left: 50%;
+  transform: translateX(-50%);
+  max-width: min(680px, calc(100vw - 24px));
+  padding: 6px 12px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 12px;
+  color: #fce297;
+  z-index: 14;
+}
+
+.battle-log-panel {
+  position: absolute;
+  top: calc(74px + env(safe-area-inset-top));
+  right: max(10px, env(safe-area-inset-right));
+  width: min(300px, calc(100vw - 24px));
+  max-height: 220px;
+  padding: 8px 10px;
+  display: flex;
+  flex-direction: column;
+  z-index: 16;
+}
+
+.battle-log-list {
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 11px;
+}
+
+.battle-log-item {
+  padding: 3px 6px;
+  border-left: 2px solid var(--border-gold);
+  background: rgba(20, 15, 11, 0.72);
+  color: #e6d5b8;
+  line-height: 1.35;
+}
+
+.skill-filter-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-bottom: 4px;
+}
+
+.skill-filter-pills .btn {
+  padding: 3px 7px;
+  font-size: 11px;
+}
+
 /* iPhone 15 Pro Max & Mobile Responsive Layout */
 @media (max-width: 768px) {
   .top-bar {
@@ -1370,25 +1432,43 @@ body,
     z-index: 24;
   }
 
-  /* Battle HUD compact cards */
+  /* Battle HUD: iPhone Thumb-Zone Action Bar */
   .unit-card {
-    width: calc(50% - 10px - env(safe-area-inset-left));
+    width: calc(100% - 20px - env(safe-area-inset-left) - env(safe-area-inset-right));
     max-width: 240px;
-    max-height: 36dvh;
+    max-height: 24dvh;
     overflow-y: auto;
     padding: 8px;
-    bottom: max(8px, env(safe-area-inset-bottom));
+    bottom: calc(104px + env(safe-area-inset-bottom));
     left: max(8px, env(safe-area-inset-left));
   }
 
   .action-menu {
-    width: calc(50% - 10px - env(safe-area-inset-right));
-    max-width: 240px;
+    left: max(8px, env(safe-area-inset-left));
+    right: max(8px, env(safe-area-inset-right));
+    bottom: max(8px, env(safe-area-inset-bottom));
+    width: auto;
+    max-width: none;
     max-height: 38dvh;
     overflow-y: auto;
-    padding: 8px;
-    bottom: max(8px, env(safe-area-inset-bottom));
-    right: max(8px, env(safe-area-inset-right));
+    padding: 8px 10px;
+    gap: 6px;
+  }
+
+  .action-menu .action-buttons {
+    display: flex;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    gap: 6px;
+  }
+
+  .action-menu .action-buttons .btn,
+  .action-menu #btn-act-wait,
+  .action-menu #btn-undo-move {
+    flex: 0 0 auto;
+    white-space: nowrap;
+    padding: 7px 10px;
+    font-size: 12px;
   }
 
   .target-preview {

@@ -715,12 +715,25 @@ export class TacticalScene {
     this.setHighlights([]);
 
     const theme: StageTheme =
-      map.id.includes('crystal') || map.name.includes('峽谷')
+      map.name.includes('大聖堂') || map.name.includes('聖城') || map.id.includes('cathedral')
+        ? 'cathedral'
+        : map.name.includes('星骸') || map.name.includes('神偶') || map.id.includes('astral')
+        ? 'astral_citadel'
+        : map.id.includes('crystal') || map.name.includes('峽谷') || map.name.includes('機晶')
         ? 'crystal_canyon'
         : 'rainy_bridge';
     const backdropUrl = getStageBackdropUrl(theme);
     this.backdropEl.style.backgroundImage = `url("${backdropUrl}")`;
     this.backdropEl.style.backgroundPosition = `${20 + this.angleIndex * 20}% 50%`;
+
+    const themeBgColor =
+      theme === 'cathedral'
+        ? 0x140c14
+        : theme === 'astral_citadel'
+        ? 0x09061a
+        : theme === 'crystal_canyon'
+        ? 0x140929
+        : 0x090e1d;
 
     // Load backdrop into scene.background so EffectComposer + UnrealBloomPass renders it cleanly
     const img = new Image();
@@ -736,10 +749,18 @@ export class TacticalScene {
     };
     img.src = backdropUrl;
     if (!this.scene.background) {
-      this.scene.background = new THREE.Color(theme === 'crystal_canyon' ? 0x140929 : 0x090e1d);
+      this.scene.background = new THREE.Color(themeBgColor);
     }
 
-    this.scene.fog = new THREE.FogExp2(theme === 'crystal_canyon' ? 0x160d2a : 0x0b1120, 0.012);
+    const fogColor =
+      theme === 'cathedral'
+        ? 0x221218
+        : theme === 'astral_citadel'
+        ? 0x130a2b
+        : theme === 'crystal_canyon'
+        ? 0x160d2a
+        : 0x0b1120;
+    this.scene.fog = new THREE.FogExp2(fogColor, 0.012);
 
     for (const tile of map.tiles) {
       const wp = this.gridToWorld(tile.x, tile.z);
@@ -925,6 +946,74 @@ export class TacticalScene {
       });
       this.rainPoints = new THREE.Points(rGeo, rMat);
       this.wildlifeGroup.add(this.rainPoints);
+    } else if (theme === 'cathedral') {
+      // Warm golden dust motes + amber candle point lights
+      const moteCount = 16;
+      const pos = new Float32Array(moteCount * 3);
+      this.fireflyBaseY = new Float32Array(moteCount);
+      for (let i = 0; i < moteCount; i++) {
+        pos[i * 3] = (Math.random() - 0.5) * map.width * TILE_SIZE * 0.85;
+        const by = 1.0 + Math.random() * 3.2;
+        pos[i * 3 + 1] = by;
+        this.fireflyBaseY[i] = by;
+        pos[i * 3 + 2] = (Math.random() - 0.5) * map.depth * TILE_SIZE * 0.85;
+      }
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+      const mat = new THREE.PointsMaterial({
+        color: 0xfde047,
+        size: 0.2,
+        transparent: true,
+        opacity: 0.85,
+        depthWrite: false,
+      });
+      this.fireflyPoints = new THREE.Points(geo, mat);
+      this.wildlifeGroup.add(this.fireflyPoints);
+
+      const amberPositions: Array<[number, number, number]> = [
+        [-4.2, 2.4, -3.2],
+        [4.2, 2.4, -3.2],
+        [0, 2.8, 3.6],
+      ];
+      for (const [lx, ly, lz] of amberPositions) {
+        const light = new THREE.PointLight(0xf59e0b, 1.45, 7.5, 1.6);
+        light.position.set(lx, ly, lz);
+        this.decorGroup.add(light);
+      }
+    } else if (theme === 'astral_citadel') {
+      // Swirling starlight motes + violet & gold point lights
+      const moteCount = 20;
+      const pos = new Float32Array(moteCount * 3);
+      this.fireflyBaseY = new Float32Array(moteCount);
+      for (let i = 0; i < moteCount; i++) {
+        pos[i * 3] = (Math.random() - 0.5) * map.width * TILE_SIZE * 0.9;
+        const by = 0.9 + Math.random() * 3.8;
+        pos[i * 3 + 1] = by;
+        this.fireflyBaseY[i] = by;
+        pos[i * 3 + 2] = (Math.random() - 0.5) * map.depth * TILE_SIZE * 0.9;
+      }
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+      const mat = new THREE.PointsMaterial({
+        color: 0xf0abfc,
+        size: 0.22,
+        transparent: true,
+        opacity: 0.9,
+        depthWrite: false,
+      });
+      this.fireflyPoints = new THREE.Points(geo, mat);
+      this.wildlifeGroup.add(this.fireflyPoints);
+
+      const astralLights: Array<[number, number, number, number]> = [
+        [0xc084fc, -4.0, 2.6, 0],
+        [0xfacc15, 0, 3.4, -3.5],
+        [0xc084fc, 4.0, 2.6, 2.5],
+      ];
+      for (const [col, lx, ly, lz] of astralLights) {
+        const light = new THREE.PointLight(col, 1.5, 8.0, 1.6);
+        light.position.set(lx, ly, lz);
+        this.decorGroup.add(light);
+      }
     } else {
       // 5 fluttering butterflies in crystal_canyon
       const bTex = getWildlifeTextures('butterfly');

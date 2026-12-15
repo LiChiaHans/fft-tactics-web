@@ -282,6 +282,7 @@ export interface UnitState {
   reactionSkillId?: string;
   passiveSkillId?: string;
   koCountdown?: number;
+  deployed?: boolean;
   jobLevels: Partial<Record<JobId, number>>;
   jobJp: Partial<Record<JobId, number>>;
   level: number;
@@ -345,6 +346,13 @@ export interface EnemySpawn {
   dropArmorId?: string;
 }
 
+export interface VictoryCondition {
+  type: 'rout' | 'defeat_boss' | 'survive';
+  bossId?: string;
+  surviveTurns?: number;
+  label: string;
+}
+
 export interface MapData {
   id: string;
   name: string;
@@ -357,6 +365,7 @@ export interface MapData {
   introDialogue: DialogueLine[];
   victoryDialogue: DialogueLine[];
   midBattleDialogue?: MidBattleDialogue;
+  victoryCondition?: VictoryCondition;
   rewardWeapons: string[];
   rewardItems: Record<string, number>;
   goldReward?: number;
@@ -391,6 +400,7 @@ export interface BattleState {
   moveUndoSnapshot?: { unitId: string; x: number; z: number; facing: Facing } | null;
   recruitedIds: string[];
   triggeredMidDialogues: string[];
+  battleLog: string[];
 }
 
 export interface AttackPreview {

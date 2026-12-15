@@ -178,6 +178,7 @@ export function createInitialBattleState(stageIndex = 0): BattleState {
       hasMoved: false,
       hasActed: false,
       alive: true,
+      deployed: true,
     };
   });
 
@@ -198,6 +199,7 @@ export function createInitialBattleState(stageIndex = 0): BattleState {
     moveUndoSnapshot: null,
     recruitedIds: [],
     triggeredMidDialogues: [],
+    battleLog: [],
   };
 }
 
@@ -252,11 +254,16 @@ function spawnStageEnemies(stage: MapData): UnitState[] {
 export function loadStageIntoState(state: BattleState, stageIndex: number): BattleState {
   const stage = STAGES[stageIndex] ?? STAGES[0];
   const existingPlayers = state.units.filter((u) => u.team === 'player');
-  const resetPlayers: UnitState[] = existingPlayers.map((u, idx) => {
-    const dep = stage.deploymentTiles[idx] ?? stage.deploymentTiles[0];
+  let deployIdx = 0;
+  const resetPlayers: UnitState[] = existingPlayers.map((u) => {
+    const isDeployed = u.deployed !== false && deployIdx < 4;
+    const dep = isDeployed
+      ? stage.deploymentTiles[deployIdx++] ?? stage.deploymentTiles[0]
+      : { x: -1, z: -1 };
     const freshStats = computeUnitStats(u.race, u.job, u.weaponId, u.armorId, undefined, u.level, u.passiveSkillId);
     return {
       ...u,
+      deployed: isDeployed,
       x: dep.x,
       z: dep.z,
       facing: 0,
@@ -280,6 +287,7 @@ export function loadStageIntoState(state: BattleState, stageIndex: number): Batt
     activeUnitId: null,
     turnCount: 1,
     moveUndoSnapshot: null,
+    battleLog: [],
   };
 }
 
@@ -533,10 +541,13 @@ export function recruitHeroFromTavern(
   state.recruitedIds.push(recruitId);
 
   const stage = state.map;
-  const occupied = new Set(state.units.filter((u) => u.team === 'player').map((u) => `${u.x},${u.z}`));
-  const freeDep =
-    stage.deploymentTiles.find((d) => !occupied.has(`${d.x},${d.z}`)) ??
-    stage.deploymentTiles[0] ?? { x: 0, z: 0 };
+  const deployedPlayers = state.units.filter((u) => u.team === 'player' && u.deployed !== false);
+  const canDeploy = deployedPlayers.length < 4;
+  const occupied = new Set(deployedPlayers.map((u) => `${u.x},${u.z}`));
+  const freeDep = canDeploy
+    ? stage.deploymentTiles.find((d) => !occupied.has(`${d.x},${d.z}`)) ??
+      stage.deploymentTiles[0] ?? { x: 0, z: 0 }
+    : { x: -1, z: -1 };
 
   state.units.push({
     id: def.id,
@@ -546,6 +557,7 @@ export function recruitHeroFromTavern(
     subRace: def.subRace,
     job: def.startingJob,
     startingJob: def.startingJob,
+    deployed: canDeploy,
     jobLevels: { [def.startingJob]: 1 },
     jobJp: { [def.startingJob]: 0 },
     level: 1,
@@ -568,6 +580,41 @@ export function recruitHeroFromTavern(
   });
 
   return { ok: true, message: `成功招募「${def.name}」加入隊伍！` };
+}
+
+export function toggleUnitDeployment(
+  state: BattleState,
+  unitId: string
+): { ok: boolean; message: string } {
+  const unit = state.units.find((u) => u.id === unitId && u.team === 'player');
+  if (!unit) return { ok: false, message: '找不到該角色。' };
+
+  const deployedPlayers = state.units.filter((u) => u.team === 'player' && u.deployed !== false);
+  const isCurrentlyDeployed = unit.deployed !== false;
+
+  if (isCurrentlyDeployed) {
+    if (deployedPlayers.length <= 1) {
+      return { ok: false, message: '至少必須保留 1 名角色出戰！' };
+    }
+    unit.deployed = false;
+    unit.x = -1;
+    unit.z = -1;
+    return { ok: true, message: `已將「${unit.name}」移至候補席。` };
+  }
+
+  if (deployedPlayers.length >= 4) {
+    return { ok: false, message: '每場最多僅能出戰 4 名角色！' };
+  }
+
+  const occupied = new Set(deployedPlayers.map((u) => `${u.x},${u.z}`));
+  const freeDep =
+    state.map.deploymentTiles.find((d) => !occupied.has(`${d.x},${d.z}`)) ??
+    state.map.deploymentTiles[0] ?? { x: 0, z: 0 };
+
+  unit.deployed = true;
+  unit.x = freeDep.x;
+  unit.z = freeDep.z;
+  return { ok: true, message: `已指派「${unit.name}」出戰！` };
 }
 
 export function getEffectiveMpCost(unit: UnitState, skill: SkillDef): number {
@@ -621,10 +668,12 @@ export function unequipArmor(state: BattleState, unitId: string): void {
 export function moveUnitInPrep(state: BattleState, unitId: string, x: number, z: number): boolean {
   const isDeployTile = state.map.deploymentTiles.some((t) => t.x === x && t.z === z);
   if (!isDeployTile) return false;
-  const unit = state.units.find((u) => u.id === unitId && u.team === 'player');
+  const unit = state.units.find((u) => u.id === unitId && u.team === 'player' && u.deployed !== false);
   if (!unit) return false;
 
-  const other = state.units.find((u) => u.team === 'player' && u.id !== unitId && u.x === x && u.z === z);
+  const other = state.units.find(
+    (u) => u.team === 'player' && u.deployed !== false && u.id !== unitId && u.x === x && u.z === z
+  );
   if (other) {
     other.x = unit.x;
     other.z = unit.z;
@@ -717,15 +766,30 @@ export function getAvailableSkills(unit: UnitState): AvailableSkillInfo[] {
   return list;
 }
 
+function appendBattleLog(state: BattleState, events: GameEvent[]): void {
+  if (!state.battleLog) state.battleLog = [];
+  for (const ev of events) {
+    if (ev.text && ev.text !== 'MID_BATTLE_DIALOGUE') {
+      state.battleLog.push(ev.text);
+    }
+  }
+  if (state.battleLog.length > 15) {
+    state.battleLog = state.battleLog.slice(-15);
+  }
+}
+
 export function startBattle(state: BattleState): GameEvent[] {
   state.phase = 'battle';
   state.turnCount = 1;
+  state.battleLog = [];
   for (const u of state.units) {
     u.ct = 0;
     u.hasMoved = false;
     u.hasActed = false;
   }
-  return advanceTurn(state);
+  const evs = advanceTurn(state);
+  appendBattleLog(state, evs);
+  return evs;
 }
 
 function getCtMultiplier(unit: UnitState): number {
@@ -754,7 +818,7 @@ function pulsePerforming(state: BattleState, bard: UnitState, events: GameEvent[
 
 export function getTurnOrderPreview(state: BattleState, count = 6): UnitState[] {
   const clones = state.units
-    .filter((u) => u.alive && !hasStatus(u, 'petrify'))
+    .filter((u) => u.alive && (u.team === 'enemy' || u.deployed !== false) && !hasStatus(u, 'petrify'))
     .map((u) => ({ unit: u, ct: u.ct }));
   const order: UnitState[] = [];
   if (clones.length === 0) return order;
@@ -778,7 +842,9 @@ export function getTurnOrderPreview(state: BattleState, count = 6): UnitState[] 
 
 export function advanceTurn(state: BattleState): GameEvent[] {
   const events: GameEvent[] = [];
-  const aliveUnits = state.units.filter((u) => u.alive);
+  const aliveUnits = state.units.filter(
+    (u) => u.alive && (u.team === 'enemy' || u.deployed !== false)
+  );
   if (aliveUnits.length === 0) return events;
 
   // Avoid infinite loop if every alive unit is petrified
@@ -1347,7 +1413,8 @@ export function executeBasicAttack(state: BattleState, attackerId: string, targe
 
   grantJobJp(state, attacker, !target.alive ? 80 : 50, events);
   checkMidBattleDialogue(state, events);
-  checkBattleOutcome(state, events);
+  checkBattleEnd(state, events);
+  appendBattleLog(state, events);
   return events;
 }
 
@@ -1619,7 +1686,8 @@ export function executeSkill(
 
   grantJobJp(state, caster, 80, events);
   checkMidBattleDialogue(state, events);
-  checkBattleOutcome(state, events);
+  checkBattleEnd(state, events);
+  appendBattleLog(state, events);
   return events;
 }
 
@@ -1686,6 +1754,7 @@ export function executeItem(
   }
 
   grantJobJp(state, user, 50, events);
+  appendBattleLog(state, events);
   return events;
 }
 
@@ -1696,14 +1765,36 @@ export function endUnitTurn(state: BattleState, unitId: string, facing?: Facing)
   }
   state.moveUndoSnapshot = null;
   state.turnCount += 1;
-  return advanceTurn(state);
+  const events: GameEvent[] = [];
+  checkBattleEnd(state, events);
+  if (state.phase === 'battle') {
+    events.push(...advanceTurn(state));
+  }
+  appendBattleLog(state, events);
+  return events;
 }
 
-function checkBattleOutcome(state: BattleState, events: GameEvent[]): void {
-  const anyPlayerAlive = state.units.some((u) => u.team === 'player' && u.alive);
+export function checkBattleEnd(state: BattleState, events: GameEvent[] = []): void {
+  const anyPlayerAlive = state.units.some(
+    (u) => u.team === 'player' && u.deployed !== false && u.alive
+  );
   const anyEnemyAlive = state.units.some((u) => u.team === 'enemy' && u.alive);
 
-  if (!anyEnemyAlive) {
+  const vc = state.map.victoryCondition;
+  let victory = !anyEnemyAlive;
+
+  if (!victory && vc?.type === 'defeat_boss' && vc.bossId) {
+    const boss = state.units.find((u) => u.id === vc.bossId);
+    if (boss && !boss.alive) {
+      victory = true;
+    }
+  } else if (!victory && vc?.type === 'survive' && vc.surviveTurns !== undefined) {
+    if (state.turnCount >= vc.surviveTurns && anyPlayerAlive) {
+      victory = true;
+    }
+  }
+
+  if (victory) {
     state.phase = 'victory';
     if (!state.completedStages.includes(state.stageIndex)) {
       state.completedStages.push(state.stageIndex);
@@ -1746,11 +1837,13 @@ function buildSavePayload(state: BattleState, slotId = 0) {
 
   return {
     summary,
+    savedAtMs: Date.now(),
     stageIndex: state.stageIndex,
     phase: effectivePhase,
     completedStages: state.completedStages,
     recruitedIds: state.recruitedIds,
     triggeredMidDialogues: state.triggeredMidDialogues,
+    battleLog: state.battleLog,
     gold: state.gold,
     inventory: state.inventory,
     ownedWeapons: state.ownedWeapons,
@@ -1759,6 +1852,7 @@ function buildSavePayload(state: BattleState, slotId = 0) {
       id: u.id,
       job: u.job,
       startingJob: u.startingJob,
+      deployed: u.deployed,
       subJob: u.subJob,
       reactionSkillId: u.reactionSkillId,
       passiveSkillId: u.passiveSkillId,
@@ -1813,6 +1907,30 @@ export function saveToSlot(state: BattleState, slotId: number): SaveSlotSummary 
   return payload.summary;
 }
 
+export function getLatestSaveSlotId(): number | null {
+  if (typeof localStorage === 'undefined') return null;
+  let bestSlot: number | null = null;
+  let bestTime = -1;
+  for (let i = 0; i < SAVE_SLOT_COUNT; i++) {
+    try {
+      const raw = localStorage.getItem(`${SLOT_KEY_PREFIX}${i}`);
+      if (!raw) continue;
+      const data = JSON.parse(raw);
+      const ts =
+        typeof data.savedAtMs === 'number'
+          ? data.savedAtMs
+          : Date.parse(data?.summary?.savedAt ?? '') || i + 1;
+      if (ts > bestTime) {
+        bestTime = ts;
+        bestSlot = i;
+      }
+    } catch {
+      // ignore
+    }
+  }
+  return bestSlot;
+}
+
 export function loadFromSlot(slotId: number): BattleState | null {
   if (typeof localStorage === 'undefined') return null;
   try {
@@ -1830,6 +1948,7 @@ export function loadFromSlot(slotId: number): BattleState | null {
     next.completedStages = Array.isArray(data.completedStages) ? data.completedStages : [];
     next.recruitedIds = Array.isArray(data.recruitedIds) ? data.recruitedIds : [];
     next.triggeredMidDialogues = Array.isArray(data.triggeredMidDialogues) ? data.triggeredMidDialogues : [];
+    next.battleLog = Array.isArray(data.battleLog) ? data.battleLog : [];
     for (const rId of next.recruitedIds) {
       if (!next.units.some((u) => u.id === rId)) {
         const def = TAVERN_RECRUITS.find((r) => r.id === rId);
@@ -1876,6 +1995,7 @@ export function loadFromSlot(slotId: number): BattleState | null {
       if (!unit) continue;
       unit.job = (sp.job as JobId) ?? unit.job;
       unit.startingJob = (sp.startingJob as JobId) ?? unit.startingJob;
+      unit.deployed = typeof sp.deployed === 'boolean' ? sp.deployed : unit.deployed;
       unit.subJob = (sp.subJob as JobId | undefined) ?? undefined;
       unit.reactionSkillId = (sp.reactionSkillId as string | undefined) ?? undefined;
       unit.passiveSkillId = (sp.passiveSkillId as string | undefined) ?? undefined;
