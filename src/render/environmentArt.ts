@@ -33,28 +33,6 @@ function makeCanvas(
   return { canvas, ctx };
 }
 
-function configurePixelTexture(canvas: HTMLCanvasElement): THREE.CanvasTexture {
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.magFilter = THREE.NearestFilter;
-  tex.minFilter = THREE.NearestFilter;
-  tex.generateMipmaps = false;
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.needsUpdate = true;
-  return tex;
-}
-
-function px(
-  ctx: CanvasRenderingContext2D,
-  x: number,
-  y: number,
-  color: string,
-  w = 1,
-  h = 1
-): void {
-  ctx.fillStyle = color;
-  ctx.fillRect(Math.round(x), Math.round(y), Math.round(w), Math.round(h));
-}
-
 export function getStageBackdropUrl(theme: StageTheme): string {
   const cached = backdropCache.get(theme);
   if (cached) return cached;
@@ -358,155 +336,239 @@ export function getStageBackdropUrl(theme: StageTheme): string {
   return url;
 }
 
+let glowParticleTex: THREE.CanvasTexture | null = null;
+
+export function getSoftGlowParticleTexture(): THREE.CanvasTexture {
+  if (glowParticleTex) return glowParticleTex;
+  const { canvas, ctx } = makeCanvas(64, 64, false);
+  const g = ctx.createRadialGradient(32, 32, 2, 32, 32, 30);
+  g.addColorStop(0, 'rgba(255, 255, 255, 1)');
+  g.addColorStop(0.28, 'rgba(255, 250, 230, 0.85)');
+  g.addColorStop(0.62, 'rgba(255, 235, 190, 0.25)');
+  g.addColorStop(1, 'rgba(255, 235, 190, 0)');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, 64, 64);
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.magFilter = THREE.LinearFilter;
+  tex.minFilter = THREE.LinearMipmapLinearFilter;
+  tex.colorSpace = THREE.SRGBColorSpace;
+  glowParticleTex = tex;
+  return tex;
+}
+
+function configurePaintedPropTexture(canvas: HTMLCanvasElement): THREE.CanvasTexture {
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.magFilter = THREE.LinearFilter;
+  tex.minFilter = THREE.LinearMipmapLinearFilter;
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+function drawInkedBlob(
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  cy: number,
+  rx: number,
+  ry: number,
+  fillDark: string,
+  fillMid: string,
+  fillHi: string
+): void {
+  ctx.save();
+  // Dark ink contour
+  ctx.fillStyle = '#120e18';
+  ctx.beginPath();
+  ctx.ellipse(cx, cy, rx + 2.5, ry + 2.5, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Base watercolor shadow
+  ctx.fillStyle = fillDark;
+  ctx.beginPath();
+  ctx.ellipse(cx, cy, rx, ry, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Mid watercolor body shifted slightly up-left
+  ctx.fillStyle = fillMid;
+  ctx.beginPath();
+  ctx.ellipse(cx - rx * 0.08, cy - ry * 0.12, rx * 0.86, ry * 0.82, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Soft muted highlight
+  ctx.fillStyle = fillHi;
+  ctx.beginPath();
+  ctx.ellipse(cx - rx * 0.22, cy - ry * 0.26, rx * 0.48, ry * 0.42, -0.2, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+}
+
 export function getPropTexture(kind: PropKind): THREE.CanvasTexture {
   const cached = propTextureCache.get(kind);
   if (cached) return cached;
 
   const isLarge = kind === 'tree_pine' || kind === 'tree_oak' || kind === 'lantern';
-  const size = isLarge ? 32 : 24;
-  const { canvas, ctx } = makeCanvas(size, size, true);
+  const size = isLarge ? 128 : 96;
+  const { canvas, ctx } = makeCanvas(size, size, false);
 
   switch (kind) {
     case 'tree_pine': {
-      // Ground shadow & warm bark trunk
-      px(ctx, 11, 29, 'rgba(15, 23, 18, 0.4)', 10, 2);
-      px(ctx, 13, 22, '#3d2516', 6, 8);
-      px(ctx, 14, 22, '#6e4527', 3, 8);
-      px(ctx, 15, 22, '#8c5a35', 1, 7);
+      // Painterly muted gothic cypress/pine (Akihiko Yoshida palette)
+      // Gnarled trunk with ink outline
+      ctx.fillStyle = '#120e18';
+      ctx.beginPath();
+      ctx.moveTo(56, 122);
+      ctx.lineTo(59, 86);
+      ctx.lineTo(69, 86);
+      ctx.lineTo(73, 122);
+      ctx.closePath();
+      ctx.fill();
 
-      // Tiered Tactics Ogre pine boughs (deep forest -> warm moss -> sunlit tip)
-      // Bottom tier
-      px(ctx, 4, 19, '#1a3b22', 24, 5);
-      px(ctx, 5, 18, '#285831', 22, 4);
-      px(ctx, 7, 17, '#3a753f', 16, 3);
-      px(ctx, 9, 17, '#55964e', 8, 2);
-      // Mid tier
-      px(ctx, 6, 13, '#1a3b22', 20, 5);
-      px(ctx, 7, 12, '#285831', 18, 4);
-      px(ctx, 9, 11, '#3f7d43', 13, 3);
-      px(ctx, 10, 11, '#60a454', 7, 2);
-      // Upper tier
-      px(ctx, 9, 7, '#1e4426', 14, 5);
-      px(ctx, 10, 6, '#346b3a', 12, 4);
-      px(ctx, 11, 5, '#55964e', 8, 3);
-      // Crown
-      px(ctx, 13, 2, '#2d5c33', 6, 4);
-      px(ctx, 14, 1, '#72b85f', 4, 3);
-      px(ctx, 15, 1, '#9cd977', 2, 2);
+      ctx.fillStyle = '#3b2b22';
+      ctx.beginPath();
+      ctx.moveTo(58, 120);
+      ctx.lineTo(61, 88);
+      ctx.lineTo(67, 88);
+      ctx.lineTo(70, 120);
+      ctx.closePath();
+      ctx.fill();
+
+      ctx.fillStyle = '#5c4638';
+      ctx.fillRect(61, 88, 3, 30);
+
+      // Layered painterly pine boughs (bottom -> top)
+      const tiers: Array<[number, number, number]> = [
+        [92, 42, 16],
+        [72, 35, 15],
+        [52, 27, 14],
+        [34, 19, 13],
+        [19, 11, 10],
+      ];
+      for (const [cy, rx, ry] of tiers) {
+        drawInkedBlob(ctx, 64, cy, rx, ry, '#162920', '#243e2f', '#3d5e45');
+        drawInkedBlob(ctx, 64 - rx * 0.45, cy + 4, rx * 0.42, ry * 0.65, '#13231b', '#20382a', '#35523d');
+        drawInkedBlob(ctx, 64 + rx * 0.45, cy + 4, rx * 0.42, ry * 0.65, '#13231b', '#1d3226', '#2e4735');
+      }
+      // Fine watercolor needle strokes
+      ctx.strokeStyle = 'rgba(130, 162, 122, 0.35)';
+      ctx.lineWidth = 2;
+      for (let i = 0; i < 14; i++) {
+        const bx = 46 + (i * 19) % 36;
+        const by = 24 + (i * 17) % 68;
+        ctx.beginPath();
+        ctx.moveTo(bx, by);
+        ctx.lineTo(bx - 5, by + 6);
+        ctx.stroke();
+      }
       break;
     }
     case 'tree_oak': {
-      // Ground shadow & gnarled warm oak trunk
-      px(ctx, 11, 29, 'rgba(15, 23, 18, 0.4)', 10, 2);
-      px(ctx, 12, 19, '#3b2415', 8, 11);
-      px(ctx, 13, 19, '#6b4226', 5, 11);
-      px(ctx, 14, 20, '#8b5936', 2, 9);
-      px(ctx, 10, 28, '#4d2f1a', 3, 2); // root flare
-      px(ctx, 19, 28, '#4d2f1a', 3, 2);
+      // Ancient gnarled fantasy oak tree
+      ctx.fillStyle = '#120e18';
+      ctx.beginPath();
+      ctx.moveTo(46, 122);
+      ctx.quadraticCurveTo(56, 104, 56, 74);
+      ctx.lineTo(72, 74);
+      ctx.quadraticCurveTo(72, 104, 82, 122);
+      ctx.closePath();
+      ctx.fill();
 
-      // Lush multi-cluster canopy
-      px(ctx, 4, 8, '#1a3b22', 24, 13);
-      px(ctx, 6, 5, '#25522d', 20, 14);
-      px(ctx, 8, 4, '#366f3b', 16, 11);
-      // Sunlit leaf clusters
-      px(ctx, 6, 7, '#4c8c48', 8, 6);
-      px(ctx, 7, 6, '#6cb057', 6, 4);
-      px(ctx, 8, 6, '#93cf72', 3, 2);
+      ctx.fillStyle = '#3a2b20';
+      ctx.beginPath();
+      ctx.moveTo(49, 120);
+      ctx.quadraticCurveTo(58, 104, 58, 76);
+      ctx.lineTo(70, 76);
+      ctx.quadraticCurveTo(70, 104, 79, 120);
+      ctx.closePath();
+      ctx.fill();
 
-      px(ctx, 14, 5, '#54964d', 9, 6);
-      px(ctx, 15, 4, '#79bd60', 6, 4);
-      px(ctx, 16, 4, '#a2db7d', 3, 2);
+      // Mossy bark highlight
+      ctx.fillStyle = '#5b4534';
+      ctx.fillRect(59, 78, 5, 38);
+      ctx.fillStyle = '#3c573c';
+      ctx.fillRect(54, 110, 6, 8);
 
-      px(ctx, 17, 11, '#4c8c48', 7, 5);
-      px(ctx, 18, 11, '#6cb057', 4, 3);
+      // Rich organic watercolor foliage clusters
+      drawInkedBlob(ctx, 64, 58, 44, 30, '#182b20', '#274231', '#3e5e44');
+      drawInkedBlob(ctx, 38, 56, 24, 21, '#14241b', '#233c2c', '#3c5a41');
+      drawInkedBlob(ctx, 90, 58, 23, 20, '#14241b', '#203729', '#344f3a');
+      drawInkedBlob(ctx, 54, 36, 28, 22, '#1c3325', '#304f39', '#4f734e');
+      drawInkedBlob(ctx, 76, 40, 24, 20, '#192e22', '#2b4734', '#466847');
+      drawInkedBlob(ctx, 62, 26, 19, 15, '#253f2d', '#3b5d42', '#64855c');
       break;
     }
-    case 'lantern': {
-      // Wrought-iron & warm brass street lantern
-      px(ctx, 11, 29, '#111827', 10, 3);
-      px(ctx, 12, 28, '#283244', 8, 2);
-      px(ctx, 14, 17, '#1e2636', 4, 12);
-      px(ctx, 15, 17, '#475569', 2, 11);
-      // Lantern housing
-      px(ctx, 10, 7, '#1e2636', 12, 2);
-      px(ctx, 12, 4, '#334155', 8, 3);
-      px(ctx, 14, 2, '#64748b', 4, 2);
-      px(ctx, 11, 9, '#1e2636', 10, 8);
-      // Warm amber glass glow
-      px(ctx, 12, 10, '#d97706', 8, 6);
-      px(ctx, 13, 10, '#fbbf24', 6, 5);
-      px(ctx, 14, 11, '#fef08a', 4, 3);
-      px(ctx, 15, 11, '#fffbeb', 2, 2);
-      break;
-    }
-    case 'flower_yellow': {
-      // Warm golden-amber wildflower
-      px(ctx, 11, 13, '#2d5c29', 2, 9);
-      px(ctx, 8, 16, '#3f7d3a', 3, 2);
-      px(ctx, 13, 17, '#3f7d3a', 3, 2);
-      px(ctx, 7, 7, '#b45309', 10, 7);
-      px(ctx, 8, 6, '#f59e0b', 8, 7);
-      px(ctx, 9, 5, '#fbbf24', 6, 6);
-      px(ctx, 10, 6, '#fef08a', 4, 4);
-      px(ctx, 11, 8, '#78350f', 2, 2);
-      break;
-    }
-    case 'flower_blue': {
-      // Azure-periwinkle wildflower
-      px(ctx, 11, 13, '#2d5c29', 2, 9);
-      px(ctx, 8, 17, '#3f7d3a', 3, 2);
-      px(ctx, 7, 7, '#1d4ed8', 10, 7);
-      px(ctx, 8, 6, '#3b82f6', 8, 7);
-      px(ctx, 9, 5, '#60a5fa', 6, 6);
-      px(ctx, 10, 6, '#dbeafe', 4, 4);
-      px(ctx, 11, 8, '#fef08a', 2, 2);
-      break;
-    }
+    case 'flower_yellow':
+    case 'flower_blue':
     case 'grass_tuft': {
-      px(ctx, 6, 14, '#244d22', 2, 8);
-      px(ctx, 7, 13, '#3f7d3a', 2, 9);
-      px(ctx, 11, 10, '#2d5c29', 2, 12);
-      px(ctx, 12, 9, '#5ba24d', 2, 12);
-      px(ctx, 16, 13, '#3f7d3a', 2, 9);
-      px(ctx, 17, 12, '#7ec85f', 1, 7);
-      px(ctx, 5, 12, '#6fb658', 1, 3);
-      px(ctx, 18, 11, '#9cd977', 1, 2);
+      // Painterly damp meadow ferns & delicate muted wildflowers
+      const bladeSpecs: Array<[number, number, number, number, string]> = [
+        [48, 86, 24, 42, '#1b3124'],
+        [48, 86, 36, 30, '#2a4734'],
+        [48, 86, 52, 24, '#3c5d42'],
+        [48, 86, 68, 34, '#274230'],
+        [48, 86, 76, 48, '#1a2e22'],
+        [42, 86, 28, 56, '#36543c'],
+        [54, 86, 66, 52, '#4a6b4b'],
+      ];
+      for (const [x0, y0, x1, y1, col] of bladeSpecs) {
+        ctx.strokeStyle = '#120e18';
+        ctx.lineWidth = 7;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(x0, y0);
+        ctx.quadraticCurveTo((x0 + x1) * 0.5, y0 - 24, x1, y1);
+        ctx.stroke();
+
+        ctx.strokeStyle = col;
+        ctx.lineWidth = 4;
+        ctx.beginPath();
+        ctx.moveTo(x0, y0);
+        ctx.quadraticCurveTo((x0 + x1) * 0.5, y0 - 24, x1, y1);
+        ctx.stroke();
+      }
+
+      if (kind !== 'grass_tuft') {
+        const petalDark = kind === 'flower_yellow' ? '#9e7834' : '#3b5d8a';
+        const petalMid = kind === 'flower_yellow' ? '#d4b26a' : '#6f96c4';
+        const petalHi = kind === 'flower_yellow' ? '#f3e5b8' : '#cfe2f7';
+        const blooms: Array<[number, number, number]> = [
+          [36, 32, 8],
+          [54, 26, 9],
+          [67, 36, 7],
+        ];
+        for (const [bx, by, br] of blooms) {
+          drawInkedBlob(ctx, bx, by, br, br * 0.85, petalDark, petalMid, petalHi);
+          ctx.fillStyle = '#4a3520';
+          ctx.beginPath();
+          ctx.arc(bx, by, 2.2, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
       break;
     }
     case 'rock_mossy': {
-      // Beveled limestone boulder with lush moss cap
-      px(ctx, 4, 15, '#2b313d', 16, 7);
-      px(ctx, 5, 11, '#475163', 14, 9);
-      px(ctx, 6, 9, '#687387', 11, 8);
-      px(ctx, 7, 9, '#8d97ab', 7, 4);
-      px(ctx, 8, 9, '#aeb7c7', 4, 2);
-      // Moss cap
-      px(ctx, 6, 9, '#2d5c29', 7, 4);
-      px(ctx, 7, 8, '#4f9043', 6, 3);
-      px(ctx, 8, 8, '#78be59', 3, 2);
-      px(ctx, 14, 13, '#3f7d3a', 4, 3);
-      px(ctx, 15, 13, '#63a84f', 2, 2);
+      drawInkedBlob(ctx, 48, 66, 32, 20, '#2a2f38', '#4a5260', '#707988');
+      drawInkedBlob(ctx, 36, 56, 20, 14, '#242930', '#444c59', '#67707e');
+      drawInkedBlob(ctx, 38, 48, 16, 8, '#1e3526', '#33523a', '#557554');
+      break;
+    }
+    case 'lantern': {
+      ctx.fillStyle = '#120e18';
+      ctx.fillRect(58, 48, 12, 74);
+      ctx.fillStyle = '#2d3340';
+      ctx.fillRect(60, 50, 8, 70);
+      drawInkedBlob(ctx, 64, 34, 18, 22, '#92400e', '#d97706', '#fef08a');
       break;
     }
     case 'crystal_cluster': {
-      // Faceted glowing turquoise-cyan crystal cluster
-      px(ctx, 9, 5, '#075985', 6, 17);
-      px(ctx, 10, 3, '#0284c7', 4, 18);
-      px(ctx, 11, 2, '#38bdf8', 2, 17);
-      px(ctx, 11, 4, '#e0f2fe', 1, 7);
-
-      px(ctx, 4, 11, '#0369a1', 5, 11);
-      px(ctx, 5, 10, '#0ea5e9', 3, 11);
-      px(ctx, 6, 11, '#bae6fd', 1, 5);
-
-      px(ctx, 15, 9, '#0369a1', 5, 13);
-      px(ctx, 16, 8, '#38bdf8', 3, 13);
-      px(ctx, 17, 10, '#e0f2fe', 1, 5);
+      drawInkedBlob(ctx, 48, 52, 16, 32, '#0c4a6e', '#0284c7', '#bae6fd');
+      drawInkedBlob(ctx, 30, 62, 12, 20, '#075985', '#0ea5e9', '#e0f2fe');
+      drawInkedBlob(ctx, 66, 60, 12, 22, '#075985', '#38bdf8', '#e0f2fe');
       break;
     }
   }
 
-  const tex = configurePixelTexture(canvas);
+  const tex = configurePaintedPropTexture(canvas);
   propTextureCache.set(kind, tex);
   return tex;
 }
@@ -517,67 +579,51 @@ export function getWildlifeTextures(
   const cached = wildlifeCache.get(kind);
   if (cached) return cached;
 
-  const { canvas: c1, ctx: ctx1 } = makeCanvas(16, 16, true);
-  const { canvas: c2, ctx: ctx2 } = makeCanvas(16, 16, true);
+  const { canvas: c1, ctx: ctx1 } = makeCanvas(64, 64, false);
+  const { canvas: c2, ctx: ctx2 } = makeCanvas(64, 64, false);
 
   if (kind === 'bird') {
-    // Frame 1: wings up
-    px(ctx1, 6, 8, '#fefce8', 5, 3);
-    px(ctx1, 11, 8, '#f59e0b', 2, 1);
-    px(ctx1, 4, 4, '#cbd5e1', 4, 4);
-    px(ctx1, 3, 3, '#e2e8f0', 2, 2);
-    // Frame 2: wings down
-    px(ctx2, 6, 7, '#fefce8', 5, 3);
-    px(ctx2, 11, 7, '#f59e0b', 2, 1);
-    px(ctx2, 5, 10, '#cbd5e1', 4, 4);
-    px(ctx2, 4, 12, '#94a3b8', 2, 2);
-  } else if (kind === 'butterfly') {
-    // Frame 1: wings open
-    px(ctx1, 7, 5, '#1e293b', 2, 6);
-    px(ctx1, 3, 4, '#38bdf8', 4, 4);
-    px(ctx1, 9, 4, '#38bdf8', 4, 4);
-    px(ctx1, 4, 8, '#f59e0b', 3, 3);
-    px(ctx1, 9, 8, '#f59e0b', 3, 3);
-    // Frame 2: wings closed/fluttering
-    px(ctx2, 7, 5, '#1e293b', 2, 6);
-    px(ctx2, 5, 3, '#7dd3fc', 2, 5);
-    px(ctx2, 9, 3, '#7dd3fc', 2, 5);
-    px(ctx2, 6, 8, '#fbbf24', 1, 3);
-    px(ctx2, 9, 8, '#fbbf24', 1, 3);
-  } else if (kind === 'frog') {
-    // Frame 1: crouch
-    px(ctx1, 5, 10, '#3f7d3a', 6, 4);
-    px(ctx1, 6, 9, '#6fb658', 4, 2);
-    px(ctx1, 6, 8, '#fef08a', 1, 1);
-    px(ctx1, 9, 8, '#fef08a', 1, 1);
-    px(ctx1, 4, 13, '#2d5c29', 2, 2);
-    px(ctx1, 10, 13, '#2d5c29', 2, 2);
-    // Frame 2: leap
-    px(ctx2, 5, 6, '#3f7d3a', 6, 4);
-    px(ctx2, 6, 5, '#6fb658', 4, 2);
-    px(ctx2, 6, 4, '#fef08a', 1, 1);
-    px(ctx2, 9, 4, '#fef08a', 1, 1);
-    px(ctx2, 4, 10, '#2d5c29', 2, 4);
-    px(ctx2, 10, 10, '#2d5c29', 2, 4);
+    // Graceful dark-indigo atmospheric bird silhouettes
+    const drawBird = (ctx: CanvasRenderingContext2D, wingUp: boolean) => {
+      ctx.strokeStyle = '#1b2434';
+      ctx.fillStyle = '#2a364b';
+      ctx.lineWidth = 4;
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      ctx.beginPath();
+      if (wingUp) {
+        ctx.moveTo(10, 20);
+        ctx.quadraticCurveTo(24, 18, 32, 34);
+        ctx.quadraticCurveTo(40, 18, 54, 20);
+      } else {
+        ctx.moveTo(12, 42);
+        ctx.quadraticCurveTo(24, 30, 32, 32);
+        ctx.quadraticCurveTo(40, 30, 52, 42);
+      }
+      ctx.stroke();
+    };
+    drawBird(ctx1, true);
+    drawBird(ctx2, false);
   } else {
-    // bunny
-    // Frame 1: crouch
-    px(ctx1, 5, 9, '#fefce8', 6, 5);
-    px(ctx1, 6, 5, '#e7e5e4', 1, 4);
-    px(ctx1, 9, 5, '#e7e5e4', 1, 4);
-    px(ctx1, 10, 10, '#f472b6', 1, 1);
-    px(ctx1, 4, 12, '#d6d3d1', 2, 2);
-    // Frame 2: leap
-    px(ctx2, 5, 5, '#fefce8', 6, 5);
-    px(ctx2, 6, 1, '#e7e5e4', 1, 4);
-    px(ctx2, 9, 1, '#e7e5e4', 1, 4);
-    px(ctx2, 10, 6, '#f472b6', 1, 1);
-    px(ctx2, 4, 10, '#d6d3d1', 2, 3);
+    // Delicate luminous moth/butterfly silhouette
+    const drawMoth = (ctx: CanvasRenderingContext2D, open: boolean) => {
+      const rx = open ? 14 : 7;
+      ctx.fillStyle = 'rgba(186, 230, 253, 0.85)';
+      ctx.strokeStyle = '#120e18';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.ellipse(32 - rx, 30, rx, 11, -0.3, 0, Math.PI * 2);
+      ctx.ellipse(32 + rx, 30, rx, 11, 0.3, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    };
+    drawMoth(ctx1, true);
+    drawMoth(ctx2, false);
   }
 
   const pair: [THREE.CanvasTexture, THREE.CanvasTexture] = [
-    configurePixelTexture(c1),
-    configurePixelTexture(c2),
+    configurePaintedPropTexture(c1),
+    configurePaintedPropTexture(c2),
   ];
   wildlifeCache.set(kind, pair);
   return pair;

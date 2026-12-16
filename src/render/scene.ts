@@ -20,11 +20,11 @@ import { getTerrainTileTextures } from './pixelArt';
 import { getStage0PaintedTileTextures } from './mapTextures';
 import {
   getPropTexture,
+  getSoftGlowParticleTexture,
   getStageBackdropUrl,
   getWildlifeTextures,
   PropKind,
   StageTheme,
-  WildlifeKind,
 } from './environmentArt';
 
 export type VfxKind =
@@ -790,20 +790,158 @@ export class TacticalScene {
     const mat = new THREE.SpriteMaterial({
       map: tex,
       transparent: true,
-      alphaTest: 0.5,
+      alphaTest: 0.2,
     });
     const sprite = new THREE.Sprite(mat);
     sprite.scale.set(scale, scale, 1);
-    sprite.position.set(wx, wy + scale * 0.45, wz);
+    sprite.position.set(wx, wy + scale * 0.44, wz);
     this.decorGroup.add(sprite);
+
+    // Subtle ground contact shadow disc so foliage feels physically planted
+    const shadow = new THREE.Mesh(
+      new THREE.CircleGeometry(scale * 0.28, 12),
+      new THREE.MeshBasicMaterial({
+        color: 0x090d16,
+        transparent: true,
+        opacity: 0.32,
+        depthWrite: false,
+      })
+    );
+    shadow.rotation.x = -Math.PI / 2;
+    shadow.position.set(wx, wy + 0.015, wz);
+    this.decorGroup.add(shadow);
+
     if (sway) {
       this.swayProps.push({ sprite, baseX: wx, phase });
     }
   }
 
+  private add3DLanternProp(wx: number, wy: number, wz: number, facingInwardSign: number): void {
+    const g = new THREE.Group();
+    g.position.set(wx, wy, wz);
+
+    const ironMat = new THREE.MeshStandardMaterial({
+      color: 0x262c36,
+      roughness: 0.48,
+      metalness: 0.72,
+    });
+    const brassMat = new THREE.MeshStandardMaterial({
+      color: 0x9b7a3c,
+      roughness: 0.42,
+      metalness: 0.68,
+    });
+    const glassMat = new THREE.MeshStandardMaterial({
+      color: 0xffe4a0,
+      emissive: 0xffa726,
+      emissiveIntensity: 1.9,
+      roughness: 0.2,
+    });
+
+    const base = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.15, 0.14, 6), ironMat);
+    base.position.y = 0.07;
+    const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.05, 0.92, 6), ironMat);
+    pole.position.y = 0.56;
+    const arm = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.04, 0.04), ironMat);
+    arm.position.set(facingInwardSign * 0.1, 0.98, 0);
+    const cap = new THREE.Mesh(new THREE.ConeGeometry(0.11, 0.1, 6), brassMat);
+    cap.position.set(facingInwardSign * 0.19, 0.92, 0);
+    const lamp = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.055, 0.18, 6), glassMat);
+    lamp.position.set(facingInwardSign * 0.19, 0.8, 0);
+    const bottomCap = new THREE.Mesh(new THREE.ConeGeometry(0.06, 0.06, 6), brassMat);
+    bottomCap.rotation.x = Math.PI;
+    bottomCap.position.set(facingInwardSign * 0.19, 0.69, 0);
+
+    g.add(base, pole, arm, cap, lamp, bottomCap);
+    g.traverse((c) => {
+      if ((c as THREE.Mesh).isMesh) {
+        c.castShadow = true;
+        c.receiveShadow = true;
+      }
+    });
+    this.decorGroup.add(g);
+  }
+
+  private add3DMossyRockProp(wx: number, wy: number, wz: number, seed: number, usePainted: boolean): void {
+    const g = new THREE.Group();
+    g.position.set(wx, wy, wz);
+    g.rotation.y = (seed % 12) * 0.52;
+
+    const stoneTex = usePainted
+      ? getStage0PaintedTileTextures('stone').top
+      : getTerrainTileTextures('stone').top;
+    const rockMat = new THREE.MeshStandardMaterial({
+      map: stoneTex,
+      color: 0x9aa3b2,
+      roughness: 0.92,
+      metalness: 0.04,
+    });
+    const mossMat = new THREE.MeshStandardMaterial({
+      color: 0x38573d,
+      roughness: 0.95,
+    });
+
+    const mainRock = new THREE.Mesh(new THREE.DodecahedronGeometry(0.22, 0), rockMat);
+    mainRock.scale.set(1.15, 0.72, 0.95);
+    mainRock.position.y = 0.13;
+    const subRock = new THREE.Mesh(new THREE.DodecahedronGeometry(0.13, 0), rockMat);
+    subRock.position.set(0.16, 0.08, 0.08);
+    const mossPatch = new THREE.Mesh(new THREE.SphereGeometry(0.11, 6, 5), mossMat);
+    mossPatch.scale.set(1.3, 0.35, 1.1);
+    mossPatch.position.set(-0.04, 0.24, 0.02);
+
+    g.add(mainRock, subRock, mossPatch);
+    g.traverse((c) => {
+      if ((c as THREE.Mesh).isMesh) {
+        c.castShadow = true;
+        c.receiveShadow = true;
+      }
+    });
+    this.decorGroup.add(g);
+  }
+
+  private add3DCrystalProp(wx: number, wy: number, wz: number, seed: number): void {
+    const g = new THREE.Group();
+    g.position.set(wx, wy, wz);
+    g.rotation.y = (seed % 10) * 0.62;
+
+    const crystalMat = new THREE.MeshStandardMaterial({
+      color: seed % 2 === 0 ? 0x38bdf8 : 0xd946ef,
+      emissive: seed % 2 === 0 ? 0x0ea5e9 : 0xa21caf,
+      emissiveIntensity: 1.35,
+      roughness: 0.18,
+      metalness: 0.2,
+      transparent: true,
+      opacity: 0.9,
+    });
+    const baseMat = new THREE.MeshStandardMaterial({ color: 0x242836, roughness: 0.9 });
+
+    const base = new THREE.Mesh(new THREE.DodecahedronGeometry(0.16, 0), baseMat);
+    base.scale.set(1.2, 0.5, 1.1);
+    base.position.y = 0.06;
+    const spire1 = new THREE.Mesh(new THREE.ConeGeometry(0.08, 0.46, 5), crystalMat);
+    spire1.position.set(0, 0.24, 0);
+    spire1.rotation.z = 0.08;
+    const spire2 = new THREE.Mesh(new THREE.ConeGeometry(0.06, 0.32, 5), crystalMat);
+    spire2.position.set(0.1, 0.16, 0.05);
+    spire2.rotation.z = -0.32;
+    const spire3 = new THREE.Mesh(new THREE.ConeGeometry(0.055, 0.28, 5), crystalMat);
+    spire3.position.set(-0.1, 0.14, -0.04);
+    spire3.rotation.z = 0.38;
+
+    g.add(base, spire1, spire2, spire3);
+    g.traverse((c) => {
+      if ((c as THREE.Mesh).isMesh) {
+        c.castShadow = true;
+        c.receiveShadow = true;
+      }
+    });
+    this.decorGroup.add(g);
+  }
+
   private populateScenery(map: MapData, theme: StageTheme): void {
     const isEdge = (x: number, z: number) =>
       x === 0 || z === 0 || x === map.width - 1 || z === map.depth - 1;
+    const usePainted = theme === 'rainy_bridge';
 
     for (const tile of map.tiles) {
       const hash = (tile.x * 73856093) ^ (tile.z * 19349663);
@@ -811,38 +949,41 @@ export class TacticalScene {
       const wp = this.gridToWorld(tile.x, tile.z);
       const topY = this.tileTopY.get(`${tile.x},${tile.z}`) ?? 0.5;
 
-      // Edge grass or high stone -> trees
-      if (tile.terrain === 'grass' && isEdge(tile.x, tile.z) && pseudo < 42) {
-        const cornerX = tile.x === 0 ? -0.45 : tile.x === map.width - 1 ? 0.45 : (pseudo % 2 === 0 ? -0.42 : 0.42);
-        const cornerZ = tile.z === 0 ? -0.45 : tile.z === map.depth - 1 ? 0.45 : (pseudo % 3 === 0 ? -0.42 : 0.42);
+      // Edge grass -> stately painterly watercolor trees
+      if (tile.terrain === 'grass' && isEdge(tile.x, tile.z) && pseudo < 44) {
+        const cornerX = tile.x === 0 ? -0.48 : tile.x === map.width - 1 ? 0.48 : (pseudo % 2 === 0 ? -0.44 : 0.44);
+        const cornerZ = tile.z === 0 ? -0.48 : tile.z === map.depth - 1 ? 0.48 : (pseudo % 3 === 0 ? -0.44 : 0.44);
         const treeKind: PropKind = pseudo % 2 === 0 ? 'tree_pine' : 'tree_oak';
-        this.addDecorSprite(treeKind, wp.x + cornerX, topY, wp.z + cornerZ, 1.35, true, pseudo * 0.1);
-      } else if (tile.terrain === 'grass' && pseudo < 38) {
-        // Scatter flowers & grass tufts at tile corners (leaving center clear for units)
+        this.addDecorSprite(treeKind, wp.x + cornerX, topY, wp.z + cornerZ, 1.72, true, pseudo * 0.1);
+      } else if (tile.terrain === 'grass' && pseudo < 34) {
+        // Delicate painterly meadow ferns & wildflowers at tile corners
+        const offsetX = pseudo % 2 === 0 ? -0.48 : 0.48;
+        const offsetZ = pseudo % 3 === 0 ? -0.48 : 0.48;
+        const kind: PropKind =
+          pseudo < 11 ? 'flower_yellow' : pseudo < 22 ? 'flower_blue' : 'grass_tuft';
+        this.addDecorSprite(kind, wp.x + offsetX, topY, wp.z + offsetZ, 0.58);
+      } else if (tile.terrain === 'stone' && pseudo < 24) {
+        // Sculpted 3D mossy stone boulder clusters textured with painted masonry
         const offsetX = pseudo % 2 === 0 ? -0.46 : 0.46;
         const offsetZ = pseudo % 3 === 0 ? -0.46 : 0.46;
-        const kind: PropKind =
-          pseudo < 13 ? 'flower_yellow' : pseudo < 25 ? 'flower_blue' : 'grass_tuft';
-        this.addDecorSprite(kind, wp.x + offsetX, topY, wp.z + offsetZ, 0.52);
-      } else if (tile.terrain === 'stone' && pseudo < 26) {
-        const offsetX = pseudo % 2 === 0 ? -0.44 : 0.44;
-        const offsetZ = pseudo % 3 === 0 ? -0.44 : 0.44;
-        this.addDecorSprite('rock_mossy', wp.x + offsetX, topY, wp.z + offsetZ, 0.56);
+        this.add3DMossyRockProp(wp.x + offsetX, topY, wp.z + offsetZ, pseudo, usePainted);
       } else if (tile.terrain === 'bridge' && theme === 'rainy_bridge' && (tile.x === 4 || tile.x === 5)) {
-        const sideX = tile.x === 4 ? -0.58 : 0.58;
-        this.addDecorSprite('lantern', wp.x + sideX, topY, wp.z, 0.85);
+        // Sculpted 3D wrought-iron bridge lanterns with warm blooming amber glass
+        const isLeft = tile.x === 4;
+        const sideX = isLeft ? -0.62 : 0.62;
+        this.add3DLanternProp(wp.x + sideX, topY, wp.z, isLeft ? 1 : -1);
         if (tile.z % 3 === 1) {
-          const lanternLight = new THREE.PointLight(0xfbbf24, 1.35, 5.2, 1.8);
-          lanternLight.position.set(wp.x + sideX, topY + 0.72, wp.z);
+          const lanternLight = new THREE.PointLight(0xffb74d, 1.5, 5.8, 1.7);
+          lanternLight.position.set(wp.x + sideX, topY + 0.85, wp.z);
           this.decorGroup.add(lanternLight);
         }
       } else if (tile.terrain === 'crystal' && theme === 'crystal_canyon' && pseudo < 45) {
         const offsetX = pseudo % 2 === 0 ? -0.48 : 0.48;
         const offsetZ = pseudo % 3 === 0 ? -0.48 : 0.48;
-        this.addDecorSprite('crystal_cluster', wp.x + offsetX, topY, wp.z + offsetZ, 0.65);
+        this.add3DCrystalProp(wp.x + offsetX, topY, wp.z + offsetZ, pseudo);
         if (pseudo < 18) {
           const crystalColor = pseudo % 2 === 0 ? 0x38bdf8 : 0xe879f9;
-          const crystalLight = new THREE.PointLight(crystalColor, 1.25, 4.8, 1.8);
+          const crystalLight = new THREE.PointLight(crystalColor, 1.35, 5.2, 1.7);
           crystalLight.position.set(wp.x + offsetX, topY + 0.55, wp.z + offsetZ);
           this.decorGroup.add(crystalLight);
         }
@@ -851,16 +992,19 @@ export class TacticalScene {
   }
 
   private populateWildlifeAndWeather(map: MapData, theme: StageTheme): void {
-    // 1. 3 gliding 2-frame birds high above the map
+    const glowTex = getSoftGlowParticleTexture();
+
+    // 1. 3 graceful silhouette birds gliding high across the sky
     const birdTextures = getWildlifeTextures('bird');
     for (let i = 0; i < 3; i++) {
       const mat = new THREE.SpriteMaterial({
         map: birdTextures[0],
         transparent: true,
-        alphaTest: 0.5,
+        opacity: 0.72,
+        alphaTest: 0.1,
       });
       const sprite = new THREE.Sprite(mat);
-      sprite.scale.set(0.65, 0.65, 1);
+      sprite.scale.set(0.75, 0.75, 1);
       this.wildlifeGroup.add(sprite);
       this.birds.push({
         sprite,
@@ -868,54 +1012,21 @@ export class TacticalScene {
         centerX: (i - 1) * 1.5,
         centerZ: (i - 1) * 1.2,
         radius: 5.5 + i * 1.8,
-        speed: 0.35 + i * 0.08,
+        speed: 0.32 + i * 0.07,
         angle: i * 2.1,
-        baseY: 6.2 + i * 0.7,
+        baseY: 6.4 + i * 0.7,
         phase: i * 1.3,
       });
     }
 
-    // 2. Ground critters (bunny on edge grass, frog near water/grass)
-    const grassTiles = map.tiles.filter((t) => t.terrain === 'grass' && t.walkable);
-    const critterSpecs: Array<{ kind: WildlifeKind; tile: TileData | undefined }> = [
-      { kind: 'bunny', tile: grassTiles[0] },
-      { kind: 'frog', tile: map.tiles.find((t) => t.terrain === 'water') ?? grassTiles[grassTiles.length - 1] },
-    ];
-    critterSpecs.forEach((spec, idx) => {
-      if (!spec.tile) return;
-      const textures = getWildlifeTextures(spec.kind);
-      const wp = this.gridToWorld(spec.tile.x, spec.tile.z);
-      const topY = this.tileTopY.get(`${spec.tile.x},${spec.tile.z}`) ?? 0.5;
-      const mat = new THREE.SpriteMaterial({
-        map: textures[0],
-        transparent: true,
-        alphaTest: 0.5,
-      });
-      const sprite = new THREE.Sprite(mat);
-      sprite.scale.set(0.48, 0.48, 1);
-      const bx = wp.x + (idx === 0 ? -0.45 : 0.45);
-      const bz = wp.z + (idx === 0 ? 0.45 : -0.45);
-      sprite.position.set(bx, topY + 0.24, bz);
-      this.wildlifeGroup.add(sprite);
-      this.critters.push({
-        sprite,
-        textures,
-        baseX: bx,
-        baseY: topY + 0.24,
-        baseZ: bz,
-        phase: idx * 1.7,
-      });
-    });
-
-    // 3. Theme-specific ambient creatures & weather
+    // 2. Theme-specific atmospheric particles (soft glowing orbs & rain)
     if (theme === 'rainy_bridge') {
-      // 8 glowing fireflies
-      const count = 8;
+      const count = 14;
       const pos = new Float32Array(count * 3);
       this.fireflyBaseY = new Float32Array(count);
       for (let i = 0; i < count; i++) {
         pos[i * 3] = (Math.random() - 0.5) * map.width * TILE_SIZE * 0.9;
-        const by = 1.2 + Math.random() * 2.2;
+        const by = 1.1 + Math.random() * 2.4;
         pos[i * 3 + 1] = by;
         this.fireflyBaseY[i] = by;
         pos[i * 3 + 2] = (Math.random() - 0.5) * map.depth * TILE_SIZE * 0.9;
@@ -923,17 +1034,19 @@ export class TacticalScene {
       const geo = new THREE.BufferGeometry();
       geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
       const mat = new THREE.PointsMaterial({
-        color: 0xd9f99d,
-        size: 0.22,
+        map: glowTex,
+        color: 0xffe8a3,
+        size: 0.36,
         transparent: true,
-        opacity: 0.85,
+        opacity: 0.9,
         depthWrite: false,
+        blending: THREE.AdditiveBlending,
       });
       this.fireflyPoints = new THREE.Points(geo, mat);
       this.wildlifeGroup.add(this.fireflyPoints);
 
-      // Gentle slanted rain streaks
-      const rainCount = 70;
+      // Gentle slanted rain droplets
+      const rainCount = 85;
       const rPos = new Float32Array(rainCount * 3);
       for (let i = 0; i < rainCount; i++) {
         rPos[i * 3] = (Math.random() - 0.5) * 24;
@@ -943,17 +1056,17 @@ export class TacticalScene {
       const rGeo = new THREE.BufferGeometry();
       rGeo.setAttribute('position', new THREE.BufferAttribute(rPos, 3));
       const rMat = new THREE.PointsMaterial({
-        color: 0x93c5fd,
-        size: 0.12,
+        map: glowTex,
+        color: 0xbfdbfe,
+        size: 0.16,
         transparent: true,
-        opacity: 0.45,
+        opacity: 0.42,
         depthWrite: false,
       });
       this.rainPoints = new THREE.Points(rGeo, rMat);
       this.wildlifeGroup.add(this.rainPoints);
     } else if (theme === 'cathedral') {
-      // Warm golden dust motes + amber candle point lights
-      const moteCount = 16;
+      const moteCount = 18;
       const pos = new Float32Array(moteCount * 3);
       this.fireflyBaseY = new Float32Array(moteCount);
       for (let i = 0; i < moteCount; i++) {
@@ -966,11 +1079,13 @@ export class TacticalScene {
       const geo = new THREE.BufferGeometry();
       geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
       const mat = new THREE.PointsMaterial({
-        color: 0xfde047,
-        size: 0.2,
+        map: glowTex,
+        color: 0xfde68a,
+        size: 0.34,
         transparent: true,
         opacity: 0.85,
         depthWrite: false,
+        blending: THREE.AdditiveBlending,
       });
       this.fireflyPoints = new THREE.Points(geo, mat);
       this.wildlifeGroup.add(this.fireflyPoints);
@@ -986,8 +1101,7 @@ export class TacticalScene {
         this.decorGroup.add(light);
       }
     } else if (theme === 'astral_citadel') {
-      // Swirling starlight motes + violet & gold point lights
-      const moteCount = 20;
+      const moteCount = 22;
       const pos = new Float32Array(moteCount * 3);
       this.fireflyBaseY = new Float32Array(moteCount);
       for (let i = 0; i < moteCount; i++) {
@@ -1000,11 +1114,13 @@ export class TacticalScene {
       const geo = new THREE.BufferGeometry();
       geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
       const mat = new THREE.PointsMaterial({
+        map: glowTex,
         color: 0xf0abfc,
-        size: 0.22,
+        size: 0.36,
         transparent: true,
         opacity: 0.9,
         depthWrite: false,
+        blending: THREE.AdditiveBlending,
       });
       this.fireflyPoints = new THREE.Points(geo, mat);
       this.wildlifeGroup.add(this.fireflyPoints);
@@ -1020,16 +1136,15 @@ export class TacticalScene {
         this.decorGroup.add(light);
       }
     } else {
-      // 5 fluttering butterflies in crystal_canyon
       const bTex = getWildlifeTextures('butterfly');
-      for (let i = 0; i < 5; i++) {
+      for (let i = 0; i < 4; i++) {
         const mat = new THREE.SpriteMaterial({
           map: bTex[0],
           transparent: true,
-          alphaTest: 0.5,
+          alphaTest: 0.15,
         });
         const sprite = new THREE.Sprite(mat);
-        sprite.scale.set(0.45, 0.45, 1);
+        sprite.scale.set(0.42, 0.42, 1);
         const bx = (Math.random() - 0.5) * map.width * TILE_SIZE * 0.7;
         const by = 1.6 + Math.random() * 2.0;
         const bz = (Math.random() - 0.5) * map.depth * TILE_SIZE * 0.7;
@@ -1045,8 +1160,7 @@ export class TacticalScene {
         });
       }
 
-      // Rising astral motes
-      const moteCount = 12;
+      const moteCount = 14;
       const pos = new Float32Array(moteCount * 3);
       this.fireflyBaseY = new Float32Array(moteCount);
       for (let i = 0; i < moteCount; i++) {
@@ -1059,11 +1173,13 @@ export class TacticalScene {
       const geo = new THREE.BufferGeometry();
       geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
       const mat = new THREE.PointsMaterial({
+        map: glowTex,
         color: 0x67e8f9,
-        size: 0.2,
+        size: 0.34,
         transparent: true,
-        opacity: 0.8,
+        opacity: 0.85,
         depthWrite: false,
+        blending: THREE.AdditiveBlending,
       });
       this.fireflyPoints = new THREE.Points(geo, mat);
       this.wildlifeGroup.add(this.fireflyPoints);
