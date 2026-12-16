@@ -2,6 +2,12 @@ import * as THREE from 'three';
 import { JobId, UnitState } from '../types/game';
 import { WEAPONS } from '../data/gameData';
 import { getUnitSpriteTexture, SpritePose } from './pixelArt';
+import {
+  animateLeon3DRig,
+  buildLeon3DRig,
+  Leon3DRig,
+  updateLeon3DWeapon,
+} from './leon3dModel';
 
 export interface UnitVisualRig {
   unitId: string;
@@ -10,6 +16,7 @@ export interface UnitVisualRig {
   facingGroup: THREE.Group;
   sprite: THREE.Sprite;
   spriteMaterial: THREE.SpriteMaterial;
+  leon3d?: Leon3DRig;
   baseRing: THREE.Mesh;
   activeRing: THREE.Mesh;
   shadowDisc: THREE.Mesh;
@@ -62,6 +69,13 @@ export function buildUnitMesh(unit: UnitState): UnitVisualRig {
   sprite.scale.set(1.24, 1.55, 1);
   sprite.position.set(0, 0.8, 0);
   bodyGroup.add(sprite);
+
+  let leon3d: Leon3DRig | undefined;
+  if (unit.name.includes('雷歐') || unit.id === 'p_leon') {
+    leon3d = buildLeon3DRig(wpnType);
+    facingGroup.add(leon3d.group);
+    sprite.visible = false;
+  }
 
   // Team Base Ring + Facing Arrow (world-space)
   const ringColor = unit.team === 'player' ? 0x38bdf8 : 0xf87171;
@@ -131,6 +145,7 @@ export function buildUnitMesh(unit: UnitState): UnitVisualRig {
     facingGroup,
     sprite,
     spriteMaterial,
+    leon3d,
     baseRing,
     activeRing,
     shadowDisc,
@@ -220,7 +235,18 @@ export function updateUnitWeaponMesh(rig: UnitVisualRig, unit: UnitState): void 
   if (rig.currentWeaponId === unit.weaponId && rig.currentJobId === unit.job) return;
   rig.currentWeaponId = unit.weaponId;
   rig.currentJobId = unit.job;
+  if (rig.leon3d) {
+    const wpnType = (unit.weaponId ? WEAPONS[unit.weaponId]?.weaponType : undefined) ?? 'fist';
+    updateLeon3DWeapon(rig.leon3d, wpnType);
+  }
   setUnitSpritePose(rig, unit, rig.pose, rig.poseTimer);
+}
+
+export function updateUnit3DAnim(rig: UnitVisualRig, unit: UnitState, time: number): void {
+  if (!rig.leon3d) return;
+  const flashAmount = Math.min(1, Math.max(0, rig.flashTimer / 0.22));
+  const tint = getStatusTint(unit);
+  animateLeon3DRig(rig.leon3d, rig.pose, time, flashAmount, tint.color);
 }
 
 export function updateUnitHpBar(rig: UnitVisualRig, unit: UnitState): void {

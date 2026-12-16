@@ -12,6 +12,7 @@ import {
   setUnitSpritePose,
   triggerUnitHitFlash,
   UnitVisualRig,
+  updateUnit3DAnim,
   updateUnitHpBar,
   updateUnitWeaponMesh,
 } from './models';
@@ -1620,6 +1621,7 @@ export class TacticalScene {
           const frame = Math.floor((t + rig.idlePhase) * 3.5) % 4;
           setUnitAnimPose(rig, unit, 'idle', frame, 0);
         }
+        updateUnit3DAnim(rig, unit, t);
       }
     }
 
