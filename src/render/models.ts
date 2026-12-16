@@ -2,12 +2,21 @@ import * as THREE from 'three';
 import { JobId, UnitState } from '../types/game';
 import { WEAPONS } from '../data/gameData';
 import { getUnitSpriteTexture, SpritePose } from './pixelArt';
-import {
-  animateLeon3DRig,
-  buildLeon3DRig,
-  Leon3DRig,
-  updateLeon3DWeapon,
-} from './leon3dModel';
+
+const hd2dTextureCache = new Map<string, THREE.Texture>();
+const textureLoader = new THREE.TextureLoader();
+
+function getHd2dSpriteTexture(path: string): THREE.Texture {
+  let tex = hd2dTextureCache.get(path);
+  if (!tex) {
+    tex = textureLoader.load(path);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.magFilter = THREE.LinearFilter;
+    tex.minFilter = THREE.LinearMipmapLinearFilter;
+    hd2dTextureCache.set(path, tex);
+  }
+  return tex;
+}
 
 export interface UnitVisualRig {
   unitId: string;
@@ -16,7 +25,7 @@ export interface UnitVisualRig {
   facingGroup: THREE.Group;
   sprite: THREE.Sprite;
   spriteMaterial: THREE.SpriteMaterial;
-  leon3d?: Leon3DRig;
+  hd2dTexturePath?: string;
   baseRing: THREE.Mesh;
   activeRing: THREE.Mesh;
   shadowDisc: THREE.Mesh;
@@ -47,35 +56,37 @@ export function buildUnitMesh(unit: UnitState): UnitVisualRig {
   root.add(bodyGroup);
 
   const wpnType = (unit.weaponId ? WEAPONS[unit.weaponId]?.weaponType : undefined) ?? 'fist';
-  const tex = getUnitSpriteTexture(
-    unit.race,
-    unit.subRace,
-    unit.job,
-    wpnType,
-    unit.team,
-    'idle1',
-    unit.enemyVisual
-  );
+  const isLeonHd2d = unit.name.includes('雷歐') || unit.id === 'p_leon';
+  const hd2dTexturePath = isLeonHd2d ? './assets/sprites/leon_hd2d.png' : undefined;
+  const tex = hd2dTexturePath
+    ? getHd2dSpriteTexture(hd2dTexturePath)
+    : getUnitSpriteTexture(
+        unit.race,
+        unit.subRace,
+        unit.job,
+        wpnType,
+        unit.team,
+        'idle1',
+        unit.enemyVisual
+      );
 
   const spriteMaterial = new THREE.SpriteMaterial({
     map: tex,
     transparent: true,
-    alphaTest: 0.5,
+    alphaTest: hd2dTexturePath ? 0.25 : 0.5,
     color: 0xffffff,
   });
 
   const sprite = new THREE.Sprite(spriteMaterial);
-  // 32x40 aspect = 4:5 -> scale 1.24 x 1.55 for crisp HD-2D presence
-  sprite.scale.set(1.24, 1.55, 1);
-  sprite.position.set(0, 0.8, 0);
-  bodyGroup.add(sprite);
-
-  let leon3d: Leon3DRig | undefined;
-  if (unit.name.includes('雷歐') || unit.id === 'p_leon') {
-    leon3d = buildLeon3DRig(wpnType);
-    facingGroup.add(leon3d.group);
-    sprite.visible = false;
+  // 4:5 aspect -> scale 1.32 x 1.65 for HD-2D painted sprite, 1.24 x 1.55 for pixel sprite
+  if (hd2dTexturePath) {
+    sprite.scale.set(1.32, 1.65, 1);
+    sprite.position.set(0, 0.84, 0);
+  } else {
+    sprite.scale.set(1.24, 1.55, 1);
+    sprite.position.set(0, 0.8, 0);
   }
+  bodyGroup.add(sprite);
 
   // Team Base Ring + Facing Arrow (world-space)
   const ringColor = unit.team === 'player' ? 0x38bdf8 : 0xf87171;
@@ -145,7 +156,7 @@ export function buildUnitMesh(unit: UnitState): UnitVisualRig {
     facingGroup,
     sprite,
     spriteMaterial,
-    leon3d,
+    hd2dTexturePath,
     baseRing,
     activeRing,
     shadowDisc,
@@ -174,6 +185,14 @@ export function setUnitSpritePose(
 ): void {
   rig.pose = pose;
   rig.poseTimer = holdSeconds;
+  if (rig.hd2dTexturePath) {
+    const tex = getHd2dSpriteTexture(rig.hd2dTexturePath);
+    if (rig.spriteMaterial.map !== tex) {
+      rig.spriteMaterial.map = tex;
+      rig.spriteMaterial.needsUpdate = true;
+    }
+    return;
+  }
   const wpnType = (unit.weaponId ? WEAPONS[unit.weaponId]?.weaponType : undefined) ?? 'fist';
   const tex = getUnitSpriteTexture(
     unit.race,
@@ -235,18 +254,41 @@ export function updateUnitWeaponMesh(rig: UnitVisualRig, unit: UnitState): void 
   if (rig.currentWeaponId === unit.weaponId && rig.currentJobId === unit.job) return;
   rig.currentWeaponId = unit.weaponId;
   rig.currentJobId = unit.job;
-  if (rig.leon3d) {
-    const wpnType = (unit.weaponId ? WEAPONS[unit.weaponId]?.weaponType : undefined) ?? 'fist';
-    updateLeon3DWeapon(rig.leon3d, wpnType);
-  }
   setUnitSpritePose(rig, unit, rig.pose, rig.poseTimer);
 }
 
-export function updateUnit3DAnim(rig: UnitVisualRig, unit: UnitState, time: number): void {
-  if (!rig.leon3d) return;
-  const flashAmount = Math.min(1, Math.max(0, rig.flashTimer / 0.22));
-  const tint = getStatusTint(unit);
-  animateLeon3DRig(rig.leon3d, rig.pose, time, flashAmount, tint.color);
+export function updateUnit3DAnim(rig: UnitVisualRig, _unit: UnitState, time: number): void {
+  if (!rig.hd2dTexturePath) return;
+  const signX = rig.sprite.scale.x < 0 ? -1 : 1;
+  const baseW = 1.32;
+  const baseH = 1.65;
+
+  if (rig.pose.startsWith('walk')) {
+    const hop = Math.abs(Math.sin(time * 11));
+    rig.sprite.scale.set(signX * (baseW * (1 + hop * 0.05)), baseH * (1 - hop * 0.04), 1);
+    rig.sprite.position.y = 0.84 + hop * 0.14;
+    rig.spriteMaterial.rotation = Math.sin(time * 11) * 0.06;
+  } else if (rig.pose.startsWith('attack')) {
+    const pop = Math.sin(time * 18) * 0.09;
+    rig.sprite.scale.set(signX * (baseW * (1.08 + pop)), baseH * (1.04 - pop * 0.5), 1);
+    rig.sprite.position.y = 0.88;
+    rig.spriteMaterial.rotation = signX * -0.14;
+  } else if (rig.pose.startsWith('cast')) {
+    const floatY = Math.sin(time * 8) * 0.06;
+    rig.sprite.scale.set(signX * (baseW * 1.04), baseH * 1.06, 1);
+    rig.sprite.position.y = 0.94 + floatY;
+    rig.spriteMaterial.rotation = 0;
+  } else if (rig.pose === 'hurt') {
+    rig.sprite.scale.set(signX * (baseW * 0.94), baseH * 0.94, 1);
+    rig.sprite.position.y = 0.82;
+    rig.spriteMaterial.rotation = signX * 0.16;
+  } else {
+    // Gentle HD-2D breathing squash-and-stretch
+    const breath = Math.sin(time * 2.8 + rig.idlePhase);
+    rig.sprite.scale.set(signX * (baseW * (1 - breath * 0.018)), baseH * (1 + breath * 0.022), 1);
+    rig.sprite.position.y = 0.84 + breath * 0.015;
+    rig.spriteMaterial.rotation = 0;
+  }
 }
 
 export function updateUnitHpBar(rig: UnitVisualRig, unit: UnitState): void {
