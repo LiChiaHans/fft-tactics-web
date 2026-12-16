@@ -790,20 +790,23 @@ export class TacticalScene {
     const mat = new THREE.SpriteMaterial({
       map: tex,
       transparent: true,
-      alphaTest: 0.2,
+      alphaTest: 0.22,
     });
     const sprite = new THREE.Sprite(mat);
-    sprite.scale.set(scale, scale, 1);
-    sprite.position.set(wx, wy + scale * 0.44, wz);
+    const isTree = kind === 'tree_pine' || kind === 'tree_oak';
+    const scaleW = isTree ? scale * 0.88 : scale;
+    const scaleH = isTree ? scale * 1.10 : scale;
+    sprite.scale.set(scaleW, scaleH, 1);
+    sprite.position.set(wx, wy + (isTree ? scaleH * 0.46 : scaleH * 0.34), wz);
     this.decorGroup.add(sprite);
 
     // Subtle ground contact shadow disc so foliage feels physically planted
     const shadow = new THREE.Mesh(
-      new THREE.CircleGeometry(scale * 0.28, 12),
+      new THREE.CircleGeometry(scaleW * 0.28, 14),
       new THREE.MeshBasicMaterial({
         color: 0x090d16,
         transparent: true,
-        opacity: 0.32,
+        opacity: isTree ? 0.38 : 0.28,
         depthWrite: false,
       })
     );
@@ -816,42 +819,97 @@ export class TacticalScene {
     }
   }
 
-  private add3DLanternProp(wx: number, wy: number, wz: number, facingInwardSign: number): void {
+  private add3DLanternProp(
+    wx: number,
+    wy: number,
+    wz: number,
+    facingInwardSign: number,
+    usePainted = true
+  ): void {
     const g = new THREE.Group();
     g.position.set(wx, wy, wz);
 
+    const stoneTex = usePainted
+      ? getStage0PaintedTileTextures('stone').top
+      : getTerrainTileTextures('stone').top;
+    const masonryMat = new THREE.MeshStandardMaterial({
+      map: stoneTex,
+      color: 0x9aa4b5,
+      roughness: 0.88,
+      metalness: 0.05,
+    });
     const ironMat = new THREE.MeshStandardMaterial({
-      color: 0x262c36,
-      roughness: 0.48,
-      metalness: 0.72,
+      color: 0x1f252e,
+      roughness: 0.46,
+      metalness: 0.74,
     });
     const brassMat = new THREE.MeshStandardMaterial({
-      color: 0x9b7a3c,
-      roughness: 0.42,
+      color: 0xa68342,
+      roughness: 0.4,
       metalness: 0.68,
     });
     const glassMat = new THREE.MeshStandardMaterial({
-      color: 0xffe4a0,
+      color: 0xffe8a8,
       emissive: 0xffa726,
-      emissiveIntensity: 1.9,
-      roughness: 0.2,
+      emissiveIntensity: 2.0,
+      roughness: 0.18,
     });
 
-    const base = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.15, 0.14, 6), ironMat);
-    base.position.y = 0.07;
-    const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.05, 0.92, 6), ironMat);
-    pole.position.y = 0.56;
-    const arm = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.04, 0.04), ironMat);
-    arm.position.set(facingInwardSign * 0.1, 0.98, 0);
-    const cap = new THREE.Mesh(new THREE.ConeGeometry(0.11, 0.1, 6), brassMat);
-    cap.position.set(facingInwardSign * 0.19, 0.92, 0);
-    const lamp = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.055, 0.18, 6), glassMat);
-    lamp.position.set(facingInwardSign * 0.19, 0.8, 0);
-    const bottomCap = new THREE.Mesh(new THREE.ConeGeometry(0.06, 0.06, 6), brassMat);
-    bottomCap.rotation.x = Math.PI;
-    bottomCap.position.set(facingInwardSign * 0.19, 0.69, 0);
+    // Medieval carved stone bridge parapet curb + square masonry bollard post
+    const curb = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.22, TILE_SIZE * 0.94), masonryMat);
+    curb.position.set(0, 0.11, 0);
+    const postBase = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.38, 0.26), masonryMat);
+    postBase.position.set(0, 0.19, 0);
+    const postCap = new THREE.Mesh(new THREE.BoxGeometry(0.30, 0.07, 0.30), masonryMat);
+    postCap.position.set(0, 0.41, 0);
 
-    g.add(base, pole, arm, cap, lamp, bottomCap);
+    // Wrought-iron streetlamp mounted atop the stone bridge post
+    const base = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.11, 0.1, 6), ironMat);
+    base.position.y = 0.49;
+    const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.045, 0.74, 6), ironMat);
+    pole.position.y = 0.88;
+    const arm = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.038, 0.038), ironMat);
+    arm.position.set(facingInwardSign * 0.11, 1.24, 0);
+    const brace = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.025, 0.025), ironMat);
+    brace.position.set(facingInwardSign * 0.07, 1.17, 0);
+    brace.rotation.z = facingInwardSign * 0.65;
+    const cap = new THREE.Mesh(new THREE.ConeGeometry(0.115, 0.11, 6), brassMat);
+    cap.position.set(facingInwardSign * 0.21, 1.18, 0);
+    const lamp = new THREE.Mesh(new THREE.CylinderGeometry(0.078, 0.058, 0.19, 6), glassMat);
+    lamp.position.set(facingInwardSign * 0.21, 1.05, 0);
+    const bottomCap = new THREE.Mesh(new THREE.ConeGeometry(0.062, 0.06, 6), brassMat);
+    bottomCap.rotation.x = Math.PI;
+    bottomCap.position.set(facingInwardSign * 0.21, 0.94, 0);
+
+    g.add(curb, postBase, postCap, base, pole, arm, brace, cap, lamp, bottomCap);
+    g.traverse((c) => {
+      if ((c as THREE.Mesh).isMesh) {
+        c.castShadow = true;
+        c.receiveShadow = true;
+      }
+    });
+    this.decorGroup.add(g);
+  }
+
+  private add3DRuinedMerlonProp(wx: number, wy: number, wz: number, usePainted: boolean): void {
+    const g = new THREE.Group();
+    g.position.set(wx, wy, wz);
+    const stoneTex = usePainted
+      ? getStage0PaintedTileTextures('stone').top
+      : getTerrainTileTextures('stone').top;
+    const masonryMat = new THREE.MeshStandardMaterial({
+      map: stoneTex,
+      color: 0x949eae,
+      roughness: 0.9,
+      metalness: 0.04,
+    });
+    const wall = new THREE.Mesh(new THREE.BoxGeometry(TILE_SIZE * 0.88, 0.34, 0.22), masonryMat);
+    wall.position.set(0, 0.17, -0.62);
+    const merlonL = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.24, 0.24), masonryMat);
+    merlonL.position.set(-0.42, 0.44, -0.62);
+    const merlonR = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.18, 0.24), masonryMat);
+    merlonR.position.set(0.42, 0.41, -0.62);
+    g.add(wall, merlonL, merlonR);
     g.traverse((c) => {
       if ((c as THREE.Mesh).isMesh) {
         c.castShadow = true;
@@ -950,31 +1008,34 @@ export class TacticalScene {
       const topY = this.tileTopY.get(`${tile.x},${tile.z}`) ?? 0.5;
 
       // Edge grass -> stately painterly watercolor trees
-      if (tile.terrain === 'grass' && isEdge(tile.x, tile.z) && pseudo < 44) {
+      if (tile.terrain === 'grass' && isEdge(tile.x, tile.z) && pseudo < 46) {
         const cornerX = tile.x === 0 ? -0.48 : tile.x === map.width - 1 ? 0.48 : (pseudo % 2 === 0 ? -0.44 : 0.44);
         const cornerZ = tile.z === 0 ? -0.48 : tile.z === map.depth - 1 ? 0.48 : (pseudo % 3 === 0 ? -0.44 : 0.44);
         const treeKind: PropKind = pseudo % 2 === 0 ? 'tree_pine' : 'tree_oak';
-        this.addDecorSprite(treeKind, wp.x + cornerX, topY, wp.z + cornerZ, 1.72, true, pseudo * 0.1);
+        this.addDecorSprite(treeKind, wp.x + cornerX, topY, wp.z + cornerZ, 1.92, true, pseudo * 0.1);
       } else if (tile.terrain === 'grass' && pseudo < 34) {
         // Delicate painterly meadow ferns & wildflowers at tile corners
         const offsetX = pseudo % 2 === 0 ? -0.48 : 0.48;
         const offsetZ = pseudo % 3 === 0 ? -0.48 : 0.48;
         const kind: PropKind =
           pseudo < 11 ? 'flower_yellow' : pseudo < 22 ? 'flower_blue' : 'grass_tuft';
-        this.addDecorSprite(kind, wp.x + offsetX, topY, wp.z + offsetZ, 0.58);
-      } else if (tile.terrain === 'stone' && pseudo < 24) {
+        this.addDecorSprite(kind, wp.x + offsetX, topY, wp.z + offsetZ, 0.72);
+      } else if (tile.terrain === 'stone' && tile.z === 0 && usePainted) {
+        // Weathered medieval fortress battlements along the rear high ground edge
+        this.add3DRuinedMerlonProp(wp.x, topY, wp.z, usePainted);
+      } else if (tile.terrain === 'stone' && pseudo < 26) {
         // Sculpted 3D mossy stone boulder clusters textured with painted masonry
         const offsetX = pseudo % 2 === 0 ? -0.46 : 0.46;
         const offsetZ = pseudo % 3 === 0 ? -0.46 : 0.46;
         this.add3DMossyRockProp(wp.x + offsetX, topY, wp.z + offsetZ, pseudo, usePainted);
       } else if (tile.terrain === 'bridge' && theme === 'rainy_bridge' && (tile.x === 4 || tile.x === 5)) {
-        // Sculpted 3D wrought-iron bridge lanterns with warm blooming amber glass
+        // Sculpted 3D stone bridge balustrades + wrought-iron streetlamps with warm blooming amber glass
         const isLeft = tile.x === 4;
-        const sideX = isLeft ? -0.62 : 0.62;
-        this.add3DLanternProp(wp.x + sideX, topY, wp.z, isLeft ? 1 : -1);
-        if (tile.z % 3 === 1) {
-          const lanternLight = new THREE.PointLight(0xffb74d, 1.5, 5.8, 1.7);
-          lanternLight.position.set(wp.x + sideX, topY + 0.85, wp.z);
+        const sideX = isLeft ? -0.66 : 0.66;
+        this.add3DLanternProp(wp.x + sideX, topY, wp.z, isLeft ? 1 : -1, usePainted);
+        if (tile.z % 2 === 0) {
+          const lanternLight = new THREE.PointLight(0xffb74d, 1.55, 6.2, 1.7);
+          lanternLight.position.set(wp.x + sideX, topY + 1.08, wp.z);
           this.decorGroup.add(lanternLight);
         }
       } else if (tile.terrain === 'crystal' && theme === 'crystal_canyon' && pseudo < 45) {

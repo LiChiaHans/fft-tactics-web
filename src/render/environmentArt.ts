@@ -15,8 +15,17 @@ export type PropKind =
 export type WildlifeKind = 'bird' | 'butterfly' | 'frog' | 'bunny';
 
 const backdropCache = new Map<StageTheme, string>();
-const propTextureCache = new Map<PropKind, THREE.CanvasTexture>();
+const propTextureCache = new Map<PropKind, THREE.Texture>();
 const wildlifeCache = new Map<WildlifeKind, [THREE.CanvasTexture, THREE.CanvasTexture]>();
+const assetPropLoader = new THREE.TextureLoader();
+
+const ASSET_PROP_PATHS: Partial<Record<PropKind, string>> = {
+  tree_pine: './assets/props/prop_tree_pine.png',
+  tree_oak: './assets/props/prop_tree_oak.png',
+  flower_yellow: './assets/props/prop_flowers_gold.png',
+  flower_blue: './assets/props/prop_flowers_blue.png',
+  grass_tuft: './assets/props/prop_fern_tuft.png',
+};
 
 function makeCanvas(
   w: number,
@@ -403,9 +412,19 @@ function drawInkedBlob(
   ctx.restore();
 }
 
-export function getPropTexture(kind: PropKind): THREE.CanvasTexture {
+export function getPropTexture(kind: PropKind): THREE.Texture {
   const cached = propTextureCache.get(kind);
   if (cached) return cached;
+
+  const assetPath = ASSET_PROP_PATHS[kind];
+  if (assetPath) {
+    const loaded = assetPropLoader.load(assetPath);
+    loaded.colorSpace = THREE.SRGBColorSpace;
+    loaded.magFilter = THREE.LinearFilter;
+    loaded.minFilter = THREE.LinearMipmapLinearFilter;
+    propTextureCache.set(kind, loaded);
+    return loaded;
+  }
 
   const isLarge = kind === 'tree_pine' || kind === 'tree_oak' || kind === 'lantern';
   const size = isLarge ? 128 : 96;

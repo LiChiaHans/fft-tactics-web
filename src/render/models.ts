@@ -26,6 +26,10 @@ export interface UnitVisualRig {
   sprite: THREE.Sprite;
   spriteMaterial: THREE.SpriteMaterial;
   hd2dTexturePath?: string;
+  baseScaleW: number;
+  baseScaleH: number;
+  baseY: number;
+  baseTint: number;
   baseRing: THREE.Mesh;
   activeRing: THREE.Mesh;
   shadowDisc: THREE.Mesh;
@@ -39,6 +43,71 @@ export interface UnitVisualRig {
   poseTimer: number;
   flashTimer: number;
   idlePhase: number;
+}
+
+function resolveHd2dSpriteSpec(unit: UnitState): { path: string; tint: number; isBoss: boolean } {
+  const isBoss =
+    unit.team === 'enemy' &&
+    (unit.id.includes('boss') ||
+      unit.id.includes('commander') ||
+      unit.id.includes('archbishop') ||
+      unit.id.includes('god_idol'));
+
+  if (unit.team === 'enemy') {
+    switch (unit.enemyVisual) {
+      case 'imperial_knight':
+        return { path: './assets/sprites/enemy_imperial_knight_hd2d.png', tint: 0xffffff, isBoss };
+      case 'imperial_archer':
+        return { path: './assets/sprites/enemy_imperial_archer_hd2d.png', tint: 0xffffff, isBoss };
+      case 'cult_mage':
+        return { path: './assets/sprites/enemy_cult_mage_hd2d.png', tint: 0xffffff, isBoss };
+      case 'shadow_rogue':
+        return { path: './assets/sprites/enemy_shadow_rogue_hd2d.png', tint: 0xffffff, isBoss };
+      case 'crystal_golem':
+        return { path: './assets/sprites/enemy_crystal_golem_hd2d.png', tint: 0xffffff, isBoss };
+      case 'void_illusionist':
+        return { path: './assets/sprites/enemy_cult_mage_hd2d.png', tint: 0xc7b8ff, isBoss };
+    }
+    if (unit.job === 'thief' || unit.job === 'sky_raider') {
+      return { path: './assets/sprites/enemy_shadow_rogue_hd2d.png', tint: 0xffffff, isBoss };
+    }
+    if (unit.job === 'hunter') {
+      return { path: './assets/sprites/enemy_imperial_archer_hd2d.png', tint: 0xffffff, isBoss };
+    }
+    if (unit.job === 'mage' || unit.job === 'illusionist' || unit.job === 'summoner') {
+      return { path: './assets/sprites/enemy_cult_mage_hd2d.png', tint: 0xffffff, isBoss };
+    }
+    if (unit.race === 'automaton') {
+      return { path: './assets/sprites/enemy_crystal_golem_hd2d.png', tint: 0xffffff, isBoss };
+    }
+    return { path: './assets/sprites/enemy_imperial_knight_hd2d.png', tint: 0xffffff, isBoss };
+  }
+
+  // Player heroes & recruits
+  const n = unit.name;
+  if (unit.id === 'hero_leo' || n.includes('雷歐') || n.includes('雷恩')) {
+    return { path: './assets/sprites/leon_hd2d.png', tint: 0xffffff, isBoss: false };
+  }
+  if (unit.id === 'hero_lilith' || n.includes('莉莉絲') || n.includes('希爾薇亞')) {
+    return { path: './assets/sprites/sylvia_hd2d.png', tint: 0xffffff, isBoss: false };
+  }
+  if (unit.id === 'hero_karl' || n.includes('卡爾') || n.includes('巴爾克')) {
+    return { path: './assets/sprites/balk_hd2d.png', tint: 0xffffff, isBoss: false };
+  }
+  if (unit.id === 'hero_zero' || n.includes('零式') || n.includes('艾可')) {
+    return { path: './assets/sprites/echo07_hd2d.png', tint: 0xffffff, isBoss: false };
+  }
+  // Tavern recruits fallback to race HD-2D sprite with subtle signature tint
+  if (unit.race === 'elf') {
+    return { path: './assets/sprites/sylvia_hd2d.png', tint: 0xe2fbe8, isBoss: false };
+  }
+  if (unit.race === 'beastfolk') {
+    return { path: './assets/sprites/balk_hd2d.png', tint: 0xffe4d6, isBoss: false };
+  }
+  if (unit.race === 'automaton') {
+    return { path: './assets/sprites/echo07_hd2d.png', tint: 0xe0f2fe, isBoss: false };
+  }
+  return { path: './assets/sprites/leon_hd2d.png', tint: 0xfef3c7, isBoss: false };
 }
 
 function tagUnitId(obj: THREE.Object3D, unitId: string): void {
@@ -55,43 +124,29 @@ export function buildUnitMesh(unit: UnitState): UnitVisualRig {
   root.add(facingGroup);
   root.add(bodyGroup);
 
-  const wpnType = (unit.weaponId ? WEAPONS[unit.weaponId]?.weaponType : undefined) ?? 'fist';
-  const isLeonHd2d = unit.name.includes('雷歐') || unit.id === 'p_leon';
-  const hd2dTexturePath = isLeonHd2d ? './assets/sprites/leon_hd2d.png' : undefined;
-  const tex = hd2dTexturePath
-    ? getHd2dSpriteTexture(hd2dTexturePath)
-    : getUnitSpriteTexture(
-        unit.race,
-        unit.subRace,
-        unit.job,
-        wpnType,
-        unit.team,
-        'idle1',
-        unit.enemyVisual
-      );
+  const spec = resolveHd2dSpriteSpec(unit);
+  const hd2dTexturePath = spec.path;
+  const baseScaleW = spec.isBoss ? 1.92 : 1.68;
+  const baseScaleH = spec.isBoss ? 2.40 : 2.10;
+  const baseY = spec.isBoss ? 1.18 : 1.04;
+  const tex = getHd2dSpriteTexture(hd2dTexturePath);
 
   const spriteMaterial = new THREE.SpriteMaterial({
     map: tex,
     transparent: true,
-    alphaTest: hd2dTexturePath ? 0.25 : 0.5,
-    color: 0xffffff,
+    alphaTest: 0.22,
+    color: spec.tint,
   });
 
   const sprite = new THREE.Sprite(spriteMaterial);
-  // 4:5 aspect -> scale 1.68 x 2.10 for HD-2D painted sprite, 1.24 x 1.55 for pixel sprite
-  if (hd2dTexturePath) {
-    sprite.scale.set(1.68, 2.10, 1);
-    sprite.position.set(0, 1.04, 0);
-  } else {
-    sprite.scale.set(1.24, 1.55, 1);
-    sprite.position.set(0, 0.8, 0);
-  }
+  sprite.scale.set(baseScaleW, baseScaleH, 1);
+  sprite.position.set(0, baseY, 0);
   bodyGroup.add(sprite);
 
   // Team Base Ring + Facing Arrow (world-space)
-  const ringColor = unit.team === 'player' ? 0x38bdf8 : 0xf87171;
+  const ringColor = unit.team === 'player' ? 0x38bdf8 : spec.isBoss ? 0xf59e0b : 0xf87171;
   const baseRing = new THREE.Mesh(
-    new THREE.RingGeometry(0.42, 0.52, 24),
+    new THREE.RingGeometry(spec.isBoss ? 0.48 : 0.42, spec.isBoss ? 0.60 : 0.52, 24),
     new THREE.MeshBasicMaterial({ color: ringColor, side: THREE.DoubleSide })
   );
   baseRing.rotation.x = -Math.PI / 2;
@@ -145,8 +200,8 @@ export function buildUnitMesh(unit: UnitState): UnitVisualRig {
     depthTest: false,
   });
   const hpSprite = new THREE.Sprite(hpMat);
-  hpSprite.scale.set(1.05, 0.26, 1);
-  hpSprite.position.set(0, hd2dTexturePath ? 2.12 : 1.65, 0);
+  hpSprite.scale.set(spec.isBoss ? 1.18 : 1.05, 0.26, 1);
+  hpSprite.position.set(0, spec.isBoss ? 2.42 : 2.12, 0);
   bodyGroup.add(hpSprite);
 
   const rig: UnitVisualRig = {
@@ -157,6 +212,10 @@ export function buildUnitMesh(unit: UnitState): UnitVisualRig {
     sprite,
     spriteMaterial,
     hd2dTexturePath,
+    baseScaleW,
+    baseScaleH,
+    baseY,
+    baseTint: spec.tint,
     baseRing,
     activeRing,
     shadowDisc,
@@ -227,19 +286,19 @@ export function setUnitFlipX(rig: UnitVisualRig, flipX: boolean): void {
   rig.sprite.scale.x = flipX ? -baseW : baseW;
 }
 
-export function getStatusTint(unit: UnitState): { color: number; opacity: number } {
+export function getStatusTint(unit: UnitState, baseTint = 0xffffff): { color: number; opacity: number } {
   const has = (id: string) => unit.statuses.some((s) => s.id === id);
   if (has('petrify')) return { color: 0x9ca3af, opacity: 1 };
   if (has('sleep')) return { color: 0x818cf8, opacity: 0.78 };
   if (has('charm')) return { color: 0xf9a8d4, opacity: 1 };
   if (has('performing')) return { color: 0xfef08a, opacity: 1 };
   if (has('poison')) return { color: 0xd8b4fe, opacity: 1 };
-  return { color: 0xffffff, opacity: 1 };
+  return { color: baseTint, opacity: 1 };
 }
 
 export function applyUnitStatusTint(rig: UnitVisualRig, unit: UnitState): void {
   if (rig.flashTimer > 0) return;
-  const tint = getStatusTint(unit);
+  const tint = getStatusTint(unit, rig.baseTint);
   rig.spriteMaterial.color.setHex(tint.color);
   rig.spriteMaterial.opacity = tint.opacity;
 }
@@ -260,33 +319,34 @@ export function updateUnitWeaponMesh(rig: UnitVisualRig, unit: UnitState): void 
 export function updateUnit3DAnim(rig: UnitVisualRig, _unit: UnitState, time: number): void {
   if (!rig.hd2dTexturePath) return;
   const signX = rig.sprite.scale.x < 0 ? -1 : 1;
-  const baseW = 1.68;
-  const baseH = 2.10;
+  const baseW = rig.baseScaleW;
+  const baseH = rig.baseScaleH;
+  const baseY = rig.baseY;
 
   if (rig.pose.startsWith('walk')) {
     const hop = Math.abs(Math.sin(time * 11));
     rig.sprite.scale.set(signX * (baseW * (1 + hop * 0.05)), baseH * (1 - hop * 0.04), 1);
-    rig.sprite.position.y = 1.04 + hop * 0.16;
+    rig.sprite.position.y = baseY + hop * 0.16;
     rig.spriteMaterial.rotation = Math.sin(time * 11) * 0.06;
   } else if (rig.pose.startsWith('attack')) {
     const pop = Math.sin(time * 18) * 0.09;
     rig.sprite.scale.set(signX * (baseW * (1.08 + pop)), baseH * (1.04 - pop * 0.5), 1);
-    rig.sprite.position.y = 1.08;
+    rig.sprite.position.y = baseY + 0.04;
     rig.spriteMaterial.rotation = signX * -0.14;
   } else if (rig.pose.startsWith('cast')) {
     const floatY = Math.sin(time * 8) * 0.06;
     rig.sprite.scale.set(signX * (baseW * 1.04), baseH * 1.06, 1);
-    rig.sprite.position.y = 1.14 + floatY;
+    rig.sprite.position.y = baseY + 0.10 + floatY;
     rig.spriteMaterial.rotation = 0;
   } else if (rig.pose === 'hurt') {
     rig.sprite.scale.set(signX * (baseW * 0.94), baseH * 0.94, 1);
-    rig.sprite.position.y = 1.02;
+    rig.sprite.position.y = baseY - 0.02;
     rig.spriteMaterial.rotation = signX * 0.16;
   } else {
     // Gentle HD-2D breathing squash-and-stretch
     const breath = Math.sin(time * 2.8 + rig.idlePhase);
     rig.sprite.scale.set(signX * (baseW * (1 - breath * 0.018)), baseH * (1 + breath * 0.022), 1);
-    rig.sprite.position.y = 1.04 + breath * 0.015;
+    rig.sprite.position.y = baseY + breath * 0.015;
     rig.spriteMaterial.rotation = 0;
   }
 }
