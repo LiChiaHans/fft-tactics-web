@@ -17,6 +17,7 @@ import {
   updateUnitWeaponMesh,
 } from './models';
 import { getTerrainTileTextures } from './pixelArt';
+import { getStage0PaintedTileTextures } from './mapTextures';
 import {
   getPropTexture,
   getStageBackdropUrl,
@@ -723,7 +724,10 @@ export class TacticalScene {
         : map.id.includes('crystal') || map.name.includes('峽谷') || map.name.includes('機晶')
         ? 'crystal_canyon'
         : 'rainy_bridge';
-    const backdropUrl = getStageBackdropUrl(theme);
+    const backdropUrl =
+      theme === 'rainy_bridge'
+        ? './assets/maps/stage0_backdrop.jpg'
+        : getStageBackdropUrl(theme);
     this.backdropEl.style.backgroundImage = `url("${backdropUrl}")`;
     this.backdropEl.style.backgroundPosition = `${20 + this.angleIndex * 20}% 50%`;
 
@@ -1067,7 +1071,18 @@ export class TacticalScene {
   }
 
   private buildTileMesh(tile: TileData, wx: number, wz: number): number {
-    const tex = getTerrainTileTextures(tile.terrain);
+    const useStage0Painted =
+      this.currentMap !== null &&
+      !this.currentMap.id.includes('crystal') &&
+      !this.currentMap.name.includes('峽谷') &&
+      !this.currentMap.name.includes('機晶') &&
+      !this.currentMap.name.includes('大聖堂') &&
+      !this.currentMap.name.includes('聖城') &&
+      !this.currentMap.name.includes('星骸') &&
+      !this.currentMap.name.includes('神偶');
+    const tex = useStage0Painted
+      ? getStage0PaintedTileTextures(tile.terrain)
+      : getTerrainTileTextures(tile.terrain);
     const h = Math.max(0.25, (tile.height + 1) * HEIGHT_STEP);
     const topY = tile.terrain === 'chasm' ? 0.05 : tile.height * HEIGHT_STEP;
 
@@ -1089,6 +1104,7 @@ export class TacticalScene {
 
     const sideMat = new THREE.MeshStandardMaterial({
       map: tex.side,
+      color: useStage0Painted ? 0xb4bac8 : 0xffffff,
       roughness: 0.85,
     });
     const topMat = new THREE.MeshStandardMaterial({

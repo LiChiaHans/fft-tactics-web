@@ -78,10 +78,10 @@ export function buildUnitMesh(unit: UnitState): UnitVisualRig {
   });
 
   const sprite = new THREE.Sprite(spriteMaterial);
-  // 4:5 aspect -> scale 1.32 x 1.65 for HD-2D painted sprite, 1.24 x 1.55 for pixel sprite
+  // 4:5 aspect -> scale 1.68 x 2.10 for HD-2D painted sprite, 1.24 x 1.55 for pixel sprite
   if (hd2dTexturePath) {
-    sprite.scale.set(1.32, 1.65, 1);
-    sprite.position.set(0, 0.84, 0);
+    sprite.scale.set(1.68, 2.10, 1);
+    sprite.position.set(0, 1.04, 0);
   } else {
     sprite.scale.set(1.24, 1.55, 1);
     sprite.position.set(0, 0.8, 0);
@@ -146,7 +146,7 @@ export function buildUnitMesh(unit: UnitState): UnitVisualRig {
   });
   const hpSprite = new THREE.Sprite(hpMat);
   hpSprite.scale.set(1.05, 0.26, 1);
-  hpSprite.position.set(0, 1.65, 0);
+  hpSprite.position.set(0, hd2dTexturePath ? 2.12 : 1.65, 0);
   bodyGroup.add(hpSprite);
 
   const rig: UnitVisualRig = {
@@ -260,33 +260,33 @@ export function updateUnitWeaponMesh(rig: UnitVisualRig, unit: UnitState): void 
 export function updateUnit3DAnim(rig: UnitVisualRig, _unit: UnitState, time: number): void {
   if (!rig.hd2dTexturePath) return;
   const signX = rig.sprite.scale.x < 0 ? -1 : 1;
-  const baseW = 1.32;
-  const baseH = 1.65;
+  const baseW = 1.68;
+  const baseH = 2.10;
 
   if (rig.pose.startsWith('walk')) {
     const hop = Math.abs(Math.sin(time * 11));
     rig.sprite.scale.set(signX * (baseW * (1 + hop * 0.05)), baseH * (1 - hop * 0.04), 1);
-    rig.sprite.position.y = 0.84 + hop * 0.14;
+    rig.sprite.position.y = 1.04 + hop * 0.16;
     rig.spriteMaterial.rotation = Math.sin(time * 11) * 0.06;
   } else if (rig.pose.startsWith('attack')) {
     const pop = Math.sin(time * 18) * 0.09;
     rig.sprite.scale.set(signX * (baseW * (1.08 + pop)), baseH * (1.04 - pop * 0.5), 1);
-    rig.sprite.position.y = 0.88;
+    rig.sprite.position.y = 1.08;
     rig.spriteMaterial.rotation = signX * -0.14;
   } else if (rig.pose.startsWith('cast')) {
     const floatY = Math.sin(time * 8) * 0.06;
     rig.sprite.scale.set(signX * (baseW * 1.04), baseH * 1.06, 1);
-    rig.sprite.position.y = 0.94 + floatY;
+    rig.sprite.position.y = 1.14 + floatY;
     rig.spriteMaterial.rotation = 0;
   } else if (rig.pose === 'hurt') {
     rig.sprite.scale.set(signX * (baseW * 0.94), baseH * 0.94, 1);
-    rig.sprite.position.y = 0.82;
+    rig.sprite.position.y = 1.02;
     rig.spriteMaterial.rotation = signX * 0.16;
   } else {
     // Gentle HD-2D breathing squash-and-stretch
     const breath = Math.sin(time * 2.8 + rig.idlePhase);
     rig.sprite.scale.set(signX * (baseW * (1 - breath * 0.018)), baseH * (1 + breath * 0.022), 1);
-    rig.sprite.position.y = 0.84 + breath * 0.015;
+    rig.sprite.position.y = 1.04 + breath * 0.015;
     rig.spriteMaterial.rotation = 0;
   }
 }

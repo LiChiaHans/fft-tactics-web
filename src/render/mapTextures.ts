@@ -510,3 +510,53 @@ export function getTerrainTileTextures(
   terrainTextureCache.set(terrain, pair);
   return pair;
 }
+
+const paintedTexLoader = new THREE.TextureLoader();
+const paintedTexCache = new Map<string, THREE.Texture>();
+
+function loadPaintedTile(path: string): THREE.Texture {
+  let tex = paintedTexCache.get(path);
+  if (!tex) {
+    tex = paintedTexLoader.load(path);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.wrapS = THREE.RepeatWrapping;
+    tex.wrapT = THREE.RepeatWrapping;
+    tex.magFilter = THREE.LinearFilter;
+    tex.minFilter = THREE.LinearMipmapLinearFilter;
+    paintedTexCache.set(path, tex);
+  }
+  return tex;
+}
+
+/**
+ * Hand-painted Nano Banana seamless textures for Stage 0 (雨夜的斷橋).
+ */
+export function getStage0PaintedTileTextures(
+  terrain: TerrainType
+): { top: THREE.Texture; side: THREE.Texture } {
+  switch (terrain) {
+    case 'grass':
+      return {
+        top: loadPaintedTile('./assets/maps/tile_grass_top.jpg'),
+        side: loadPaintedTile('./assets/maps/tile_stone_masonry.jpg'),
+      };
+    case 'stone':
+    case 'wall':
+      return {
+        top: loadPaintedTile('./assets/maps/tile_stone_masonry.jpg'),
+        side: loadPaintedTile('./assets/maps/tile_stone_masonry.jpg'),
+      };
+    case 'bridge':
+      return {
+        top: loadPaintedTile('./assets/maps/tile_wood_bridge.jpg'),
+        side: loadPaintedTile('./assets/maps/tile_wood_bridge.jpg'),
+      };
+    case 'water':
+      return {
+        top: loadPaintedTile('./assets/maps/tile_water.jpg'),
+        side: loadPaintedTile('./assets/maps/tile_water.jpg'),
+      };
+    default:
+      return getTerrainTileTextures(terrain);
+  }
+}
