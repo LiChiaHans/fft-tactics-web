@@ -497,6 +497,9 @@ export function getTerrainTileTextures(
     case 'wall':
       drawWallTile(topCtx, sideCtx);
       break;
+    case 'roof':
+      drawStoneTile(topCtx, sideCtx);
+      break;
     case 'chasm':
     default:
       drawChasmTile(topCtx, sideCtx);
@@ -545,6 +548,11 @@ export function getStage0PaintedTileTextures(
       return {
         top: loadPaintedTile('./assets/maps/tile_stone_masonry.jpg'),
         side: loadPaintedTile('./assets/maps/tile_stone_masonry.jpg'),
+      };
+    case 'roof':
+      return {
+        top: loadPaintedTile('./assets/maps/tile_roof_shingles.jpg'),
+        side: loadPaintedTile('./assets/maps/tile_house_wall.jpg'),
       };
     case 'bridge':
       return {

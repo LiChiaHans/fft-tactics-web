@@ -2017,15 +2017,23 @@ export const STAGES: MapData[] = [
       if ((z === 4 || z === 5) && (x === 4 || x === 5)) {
         return { height: 2, terrain: 'bridge' };
       }
+      // 敵方側可登頂「橋頭衛哨屋」(x=0..1, z=1..2)，可從 (2,1)/(2,2) 階梯登上屋頂
+      if (x <= 1 && (z === 1 || z === 2)) {
+        return { height: 4, terrain: 'roof' };
+      }
       // 敵方高台 (z <= 2)
       if (z <= 2 && x >= 2 && x <= 7) {
         return { height: z === 0 ? 4 : 3, terrain: 'stone' };
       }
+      // 玩家側可登頂「守橋人石屋」(x=8..9, z=6..7)，可從 (7,7) 石階登上屋頂制高點
+      if (x >= 8 && (z === 6 || z === 7)) {
+        return { height: 3, terrain: 'roof' };
+      }
       // 兩側淺水
-      if ((x === 0 || x === 9) && z >= 6) {
+      if ((x === 0 && z >= 6) || (x === 9 && z >= 8)) {
         return { height: 1, terrain: 'water', moveCost: 2 };
       }
-      // 玩家側小高地
+      // 玩家側小高地 / 石階門廊
       if (z === 7 && (x === 2 || x === 7)) {
         return { height: 2, terrain: 'stone' };
       }

@@ -35,6 +35,7 @@ export interface UnitVisualRig {
   baseRing: THREE.Mesh;
   activeRing: THREE.Mesh;
   shadowDisc: THREE.Mesh;
+  flyAura?: THREE.Mesh;
   hpSprite: THREE.Sprite;
   hpCanvas: HTMLCanvasElement;
   hpCtx: CanvasRenderingContext2D;
@@ -217,6 +218,53 @@ export function buildUnitMesh(unit: UnitState): UnitVisualRig {
 
   facingGroup.add(baseRing, facingArrow, activeRing, shadowDisc);
 
+  // Delicate magical updraft wind ring under flying units so levitation feels grounded & purposeful
+  let flyAura: THREE.Mesh | undefined;
+  if (unit.canFly) {
+    const auraCanvas = document.createElement('canvas');
+    auraCanvas.width = 128;
+    auraCanvas.height = 128;
+    const actx = auraCanvas.getContext('2d')!;
+    const cx = 64;
+    const cy = 64;
+    const g = actx.createRadialGradient(cx, cy, 18, cx, cy, 58);
+    g.addColorStop(0, 'rgba(165, 243, 252, 0)');
+    g.addColorStop(0.55, 'rgba(125, 211, 252, 0.22)');
+    g.addColorStop(0.75, 'rgba(186, 230, 253, 0.52)');
+    g.addColorStop(0.92, 'rgba(224, 242, 254, 0.12)');
+    g.addColorStop(1, 'rgba(165, 243, 252, 0)');
+    actx.fillStyle = g;
+    actx.beginPath();
+    actx.arc(cx, cy, 58, 0, Math.PI * 2);
+    actx.fill();
+    // Subtle swirling wind arcs
+    actx.strokeStyle = 'rgba(224, 242, 254, 0.72)';
+    actx.lineWidth = 2.5;
+    actx.beginPath();
+    actx.arc(cx, cy, 42, 0.2, 1.8);
+    actx.stroke();
+    actx.beginPath();
+    actx.arc(cx, cy, 42, Math.PI + 0.2, Math.PI + 1.8);
+    actx.stroke();
+
+    const auraTex = new THREE.CanvasTexture(auraCanvas);
+    auraTex.colorSpace = THREE.SRGBColorSpace;
+    flyAura = new THREE.Mesh(
+      new THREE.PlaneGeometry(1.18, 1.18),
+      new THREE.MeshBasicMaterial({
+        map: auraTex,
+        transparent: true,
+        opacity: 0.65,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+        side: THREE.DoubleSide,
+      })
+    );
+    flyAura.rotation.x = -Math.PI / 2;
+    flyAura.position.y = 0.08;
+    facingGroup.add(flyAura);
+  }
+
   // Overhead HP bar sprite
   const hpCanvas = document.createElement('canvas');
   hpCanvas.width = 128;
@@ -253,6 +301,7 @@ export function buildUnitMesh(unit: UnitState): UnitVisualRig {
     baseRing,
     activeRing,
     shadowDisc,
+    flyAura,
     hpSprite,
     hpCanvas,
     hpCtx,

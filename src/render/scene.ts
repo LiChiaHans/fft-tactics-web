@@ -21,11 +21,9 @@ import { getTerrainTileTextures } from './pixelArt';
 import { getStage0PaintedTileTextures } from './mapTextures';
 import { Hd2dPostFx } from './hd2dPost';
 import {
-  getPropTexture,
   getSoftGlowParticleTexture,
   getStageBackdropUrl,
   getWildlifeTextures,
-  PropKind,
   StageTheme,
 } from './environmentArt';
 
@@ -904,46 +902,242 @@ export class TacticalScene {
     this.mapGroup.add(mistLayer2);
   }
 
-  private addDecorSprite(
-    kind: PropKind,
+  private add3DOakTreeProp(wx: number, wy: number, wz: number, seed: number, usePainted: boolean): void {
+    const g = new THREE.Group();
+    g.position.set(wx, wy, wz);
+    g.rotation.y = (seed % 16) * 0.4;
+    const sc = 0.88 + (seed % 5) * 0.06;
+    g.scale.setScalar(sc);
+
+    const woodTex = usePainted
+      ? getStage0PaintedTileTextures('bridge').top
+      : getTerrainTileTextures('bridge').top;
+    const leafTex = usePainted
+      ? getStage0PaintedTileTextures('grass').top
+      : getTerrainTileTextures('grass').top;
+
+    const barkMat = new THREE.MeshStandardMaterial({
+      map: woodTex,
+      color: 0x9c7b60,
+      roughness: 0.92,
+    });
+    const canopyDark = new THREE.MeshStandardMaterial({
+      map: leafTex,
+      color: 0x7ea682,
+      roughness: 0.9,
+    });
+    const canopyMid = new THREE.MeshStandardMaterial({
+      map: leafTex,
+      color: 0x9cc498,
+      roughness: 0.86,
+    });
+    const canopyHi = new THREE.MeshStandardMaterial({
+      map: leafTex,
+      color: 0xbde0b2,
+      roughness: 0.82,
+    });
+
+    // Flared root base + gnarled trunk + two forked limbs
+    const rootBase = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.20, 0.24, 7), barkMat);
+    rootBase.position.y = 0.12;
+    const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.12, 0.72, 7), barkMat);
+    trunk.position.y = 0.56;
+    trunk.rotation.z = 0.05;
+    const limbL = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.07, 0.42, 6), barkMat);
+    limbL.position.set(-0.14, 0.88, 0.04);
+    limbL.rotation.z = 0.58;
+    const limbR = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.065, 0.38, 6), barkMat);
+    limbR.position.set(0.15, 0.84, -0.05);
+    limbR.rotation.z = -0.52;
+    g.add(rootBase, trunk, limbL, limbR);
+
+    // Sculpted asymmetric multi-lobed watercolor canopy
+    const lobes: Array<[number, number, number, number, number, number, THREE.Material]> = [
+      [0, 1.18, 0, 0.42, 0.34, 0.40, canopyDark],
+      [-0.30, 1.08, 0.14, 0.30, 0.26, 0.28, canopyDark],
+      [0.32, 1.06, -0.10, 0.29, 0.25, 0.29, canopyMid],
+      [-0.14, 1.32, -0.16, 0.31, 0.26, 0.30, canopyMid],
+      [0.18, 1.28, 0.18, 0.28, 0.24, 0.27, canopyMid],
+      [-0.04, 1.48, 0.04, 0.27, 0.22, 0.26, canopyHi],
+    ];
+    for (const [lx, ly, lz, sx, sy, sz, mat] of lobes) {
+      const puff = new THREE.Mesh(new THREE.IcosahedronGeometry(1, 1), mat);
+      puff.scale.set(sx, sy, sz);
+      puff.position.set(lx, ly, lz);
+      puff.rotation.set(lx * 2, lz * 3, ly);
+      g.add(puff);
+    }
+
+    g.traverse((c) => {
+      if ((c as THREE.Mesh).isMesh) {
+        c.castShadow = true;
+        c.receiveShadow = true;
+      }
+    });
+    this.decorGroup.add(g);
+  }
+
+  private add3DPineTreeProp(wx: number, wy: number, wz: number, seed: number, usePainted: boolean): void {
+    const g = new THREE.Group();
+    g.position.set(wx, wy, wz);
+    g.rotation.y = (seed % 14) * 0.45;
+    const sc = 0.86 + (seed % 5) * 0.07;
+    g.scale.setScalar(sc);
+
+    const woodTex = usePainted
+      ? getStage0PaintedTileTextures('bridge').top
+      : getTerrainTileTextures('bridge').top;
+    const leafTex = usePainted
+      ? getStage0PaintedTileTextures('grass').top
+      : getTerrainTileTextures('grass').top;
+
+    const barkMat = new THREE.MeshStandardMaterial({
+      map: woodTex,
+      color: 0x8f6f56,
+      roughness: 0.92,
+    });
+    const pineDark = new THREE.MeshStandardMaterial({
+      map: leafTex,
+      color: 0x6e9982,
+      roughness: 0.9,
+    });
+    const pineMid = new THREE.MeshStandardMaterial({
+      map: leafTex,
+      color: 0x8cb89b,
+      roughness: 0.86,
+    });
+    const pineTop = new THREE.MeshStandardMaterial({
+      map: leafTex,
+      color: 0xafd6b8,
+      roughness: 0.82,
+    });
+
+    const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.12, 0.72, 7), barkMat);
+    trunk.position.y = 0.36;
+    g.add(trunk);
+
+    const tiers: Array<[number, number, number, THREE.Material]> = [
+      [0.64, 0.46, 0.42, pineDark],
+      [0.92, 0.39, 0.38, pineDark],
+      [1.18, 0.32, 0.35, pineMid],
+      [1.42, 0.24, 0.32, pineMid],
+      [1.64, 0.15, 0.28, pineTop],
+    ];
+    for (let i = 0; i < tiers.length; i++) {
+      const [ty, rad, h, mat] = tiers[i];
+      const cone = new THREE.Mesh(new THREE.ConeGeometry(rad, h, 7), mat);
+      cone.position.set((i % 2 === 0 ? 1 : -1) * 0.02, ty, (i % 3 === 0 ? -1 : 1) * 0.015);
+      cone.rotation.y = i * 0.85;
+      cone.rotation.z = (i % 2 === 0 ? 1 : -1) * 0.03;
+      g.add(cone);
+    }
+
+    g.traverse((c) => {
+      if ((c as THREE.Mesh).isMesh) {
+        c.castShadow = true;
+        c.receiveShadow = true;
+      }
+    });
+    this.decorGroup.add(g);
+  }
+
+  private add3DFlowerClusterProp(
     wx: number,
     wy: number,
     wz: number,
-    scale: number,
-    sway = false,
-    phase = 0
+    bloomColorHex: number | null,
+    seed: number,
+    usePainted: boolean
   ): void {
-    const tex = getPropTexture(kind);
-    const mat = new THREE.SpriteMaterial({
-      map: tex,
-      transparent: true,
-      alphaTest: 0.22,
+    const g = new THREE.Group();
+    g.position.set(wx, wy, wz);
+    g.rotation.y = (seed % 10) * 0.62;
+
+    const leafTex = usePainted
+      ? getStage0PaintedTileTextures('grass').top
+      : getTerrainTileTextures('grass').top;
+    const bushMat = new THREE.MeshStandardMaterial({
+      map: leafTex,
+      color: 0x94ba8f,
+      roughness: 0.9,
     });
-    const sprite = new THREE.Sprite(mat);
-    const isTree = kind === 'tree_pine' || kind === 'tree_oak';
-    const scaleW = isTree ? scale * 0.88 : scale;
-    const scaleH = isTree ? scale * 1.10 : scale;
-    sprite.scale.set(scaleW, scaleH, 1);
-    sprite.position.set(wx, wy + (isTree ? scaleH * 0.46 : scaleH * 0.34), wz);
-    this.decorGroup.add(sprite);
 
-    // Subtle ground contact shadow disc so foliage feels physically planted
-    const shadow = new THREE.Mesh(
-      new THREE.CircleGeometry(scaleW * 0.28, 14),
-      new THREE.MeshBasicMaterial({
-        color: 0x090d16,
-        transparent: true,
-        opacity: isTree ? 0.38 : 0.28,
-        depthWrite: false,
-      })
-    );
-    shadow.rotation.x = -Math.PI / 2;
-    shadow.position.set(wx, wy + 0.015, wz);
-    this.decorGroup.add(shadow);
+    // Organic low mossy shrub mound + 2 smaller tufts
+    const mound1 = new THREE.Mesh(new THREE.IcosahedronGeometry(0.16, 1), bushMat);
+    mound1.scale.set(1.15, 0.55, 1.05);
+    mound1.position.set(0, 0.07, 0);
+    const mound2 = new THREE.Mesh(new THREE.IcosahedronGeometry(0.11, 1), bushMat);
+    mound2.scale.set(1.1, 0.6, 1.0);
+    mound2.position.set(0.14, 0.05, 0.08);
+    g.add(mound1, mound2);
 
-    if (sway) {
-      this.swayProps.push({ sprite, baseX: wx, phase });
+    if (bloomColorHex !== null) {
+      const bloomMat = new THREE.MeshStandardMaterial({
+        color: bloomColorHex,
+        emissive: bloomColorHex,
+        emissiveIntensity: 0.25,
+        roughness: 0.6,
+      });
+      const offsets: Array<[number, number, number]> = [
+        [-0.05, 0.15, 0.02],
+        [0.06, 0.14, -0.05],
+        [0.14, 0.11, 0.09],
+        [-0.08, 0.12, -0.06],
+      ];
+      for (const [bx, by, bz] of offsets) {
+        const bud = new THREE.Mesh(new THREE.OctahedronGeometry(0.036, 0), bloomMat);
+        bud.position.set(bx, by, bz);
+        g.add(bud);
+      }
     }
+
+    g.traverse((c) => {
+      if ((c as THREE.Mesh).isMesh) {
+        c.castShadow = true;
+        c.receiveShadow = true;
+      }
+    });
+    this.decorGroup.add(g);
+  }
+
+  private add3DBarrelCrateProp(wx: number, wy: number, wz: number, seed: number, usePainted: boolean): void {
+    const g = new THREE.Group();
+    g.position.set(wx, wy, wz);
+    g.rotation.y = (seed % 8) * 0.78;
+
+    const woodTex = usePainted
+      ? getStage0PaintedTileTextures('bridge').top
+      : getTerrainTileTextures('bridge').top;
+    const woodMat = new THREE.MeshStandardMaterial({
+      map: woodTex,
+      color: 0xa68362,
+      roughness: 0.85,
+    });
+    const ironMat = new THREE.MeshStandardMaterial({
+      color: 0x252b34,
+      roughness: 0.45,
+      metalness: 0.7,
+    });
+
+    const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.12, 0.34, 8), woodMat);
+    barrel.position.set(-0.1, 0.17, 0);
+    const hoop1 = new THREE.Mesh(new THREE.CylinderGeometry(0.136, 0.136, 0.03, 8), ironMat);
+    hoop1.position.set(-0.1, 0.26, 0);
+    const hoop2 = new THREE.Mesh(new THREE.CylinderGeometry(0.132, 0.132, 0.03, 8), ironMat);
+    hoop2.position.set(-0.1, 0.09, 0);
+
+    const crate = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.24, 0.24), woodMat);
+    crate.position.set(0.14, 0.12, 0.06);
+    crate.rotation.y = 0.25;
+
+    g.add(barrel, hoop1, hoop2, crate);
+    g.traverse((c) => {
+      if ((c as THREE.Mesh).isMesh) {
+        c.castShadow = true;
+        c.receiveShadow = true;
+      }
+    });
+    this.decorGroup.add(g);
   }
 
   private add3DLanternProp(
@@ -1134,23 +1328,28 @@ export class TacticalScene {
       const wp = this.gridToWorld(tile.x, tile.z);
       const topY = this.tileTopY.get(`${tile.x},${tile.z}`) ?? 0.5;
 
-      // Edge grass -> stately painterly watercolor trees
-      if (tile.terrain === 'grass' && isEdge(tile.x, tile.z) && pseudo < 46) {
-        const cornerX = tile.x === 0 ? -0.48 : tile.x === map.width - 1 ? 0.48 : (pseudo % 2 === 0 ? -0.44 : 0.44);
-        const cornerZ = tile.z === 0 ? -0.48 : tile.z === map.depth - 1 ? 0.48 : (pseudo % 3 === 0 ? -0.44 : 0.44);
-        const treeKind: PropKind = pseudo % 2 === 0 ? 'tree_pine' : 'tree_oak';
-        this.addDecorSprite(treeKind, wp.x + cornerX, topY, wp.z + cornerZ, 1.92, true, pseudo * 0.1);
-      } else if (tile.terrain === 'grass' && pseudo < 34) {
-        // Delicate painterly meadow ferns & wildflowers at tile corners
+      // Edge grass -> sculpted 3D watercolor-textured trees that cast real soft shadows
+      if (tile.terrain === 'grass' && isEdge(tile.x, tile.z) && pseudo < 44) {
+        const cornerX = tile.x === 0 ? -0.46 : tile.x === map.width - 1 ? 0.46 : (pseudo % 2 === 0 ? -0.42 : 0.42);
+        const cornerZ = tile.z === 0 ? -0.46 : tile.z === map.depth - 1 ? 0.46 : (pseudo % 3 === 0 ? -0.42 : 0.42);
+        if (pseudo % 2 === 0) {
+          this.add3DPineTreeProp(wp.x + cornerX, topY, wp.z + cornerZ, pseudo, usePainted);
+        } else {
+          this.add3DOakTreeProp(wp.x + cornerX, topY, wp.z + cornerZ, pseudo, usePainted);
+        }
+      } else if (tile.terrain === 'grass' && pseudo < 32) {
+        // Organic 3D mossy meadow shrubs & delicate wildflowers at tile corners
         const offsetX = pseudo % 2 === 0 ? -0.48 : 0.48;
         const offsetZ = pseudo % 3 === 0 ? -0.48 : 0.48;
-        const kind: PropKind =
-          pseudo < 11 ? 'flower_yellow' : pseudo < 22 ? 'flower_blue' : 'grass_tuft';
-        this.addDecorSprite(kind, wp.x + offsetX, topY, wp.z + offsetZ, 0.72);
+        const bloomHex = pseudo < 11 ? 0xf2d07b : pseudo < 22 ? 0x8ec5fc : null;
+        this.add3DFlowerClusterProp(wp.x + offsetX, topY, wp.z + offsetZ, bloomHex, pseudo, usePainted);
       } else if (tile.terrain === 'stone' && tile.z === 0 && usePainted) {
         // Weathered medieval fortress battlements along the rear high ground edge
         this.add3DRuinedMerlonProp(wp.x, topY, wp.z, usePainted);
-      } else if (tile.terrain === 'stone' && pseudo < 26) {
+      } else if (tile.terrain === 'stone' && tile.z === 7 && (tile.x === 2 || tile.x === 7) && usePainted) {
+        // Medieval wooden supply barrels & crates beside the cottage porch & stone steps
+        this.add3DBarrelCrateProp(wp.x + (tile.x === 7 ? -0.42 : 0.42), topY, wp.z + 0.42, pseudo, usePainted);
+      } else if (tile.terrain === 'stone' && pseudo < 24) {
         // Sculpted 3D mossy stone boulder clusters textured with painted masonry
         const offsetX = pseudo % 2 === 0 ? -0.46 : 0.46;
         const offsetZ = pseudo % 3 === 0 ? -0.46 : 0.46;
@@ -1384,9 +1583,10 @@ export class TacticalScene {
       !this.currentMap.name.includes('聖城') &&
       !this.currentMap.name.includes('星骸') &&
       !this.currentMap.name.includes('神偶');
-    const tex = useStage0Painted
-      ? getStage0PaintedTileTextures(tile.terrain)
-      : getTerrainTileTextures(tile.terrain);
+    const tex =
+      useStage0Painted || tile.terrain === 'roof'
+        ? getStage0PaintedTileTextures(tile.terrain)
+        : getTerrainTileTextures(tile.terrain);
     const DIORAMA_BASE_Y = -1.65;
     const topY = tile.terrain === 'chasm' ? 0.05 : tile.height * HEIGHT_STEP;
 
@@ -1413,17 +1613,17 @@ export class TacticalScene {
     const isWater = tile.terrain === 'water';
     const isCrystal = tile.terrain === 'crystal';
 
-    // Deterministic per-tile subtle tonal variation so grass/stone don't look stamped
+    // Deterministic per-tile subtle tonal variation so grass/stone/roof don't look stamped
     const tileHash = Math.abs((tile.x * 73856093) ^ (tile.z * 19349663));
     const toneMul =
-      tile.terrain === 'grass' || tile.terrain === 'stone'
+      tile.terrain === 'grass' || tile.terrain === 'stone' || tile.terrain === 'roof'
         ? 0.92 + ((tileHash % 15) / 100)
         : 1.0;
     const topTint = new THREE.Color(toneMul, toneMul * (tile.terrain === 'grass' ? 1.01 : 1.0), toneMul);
 
     const sideMat = new THREE.MeshStandardMaterial({
       map: tex.side,
-      color: useStage0Painted ? 0xc2c8d6 : 0xffffff,
+      color: tile.terrain === 'roof' ? 0xe5dfd4 : useStage0Painted ? 0xc2c8d6 : 0xffffff,
       vertexColors: true,
       roughness: 0.88,
     });
@@ -1505,7 +1705,131 @@ export class TacticalScene {
       this.mapGroup.add(shard);
     }
 
+    if (tile.terrain === 'roof' && this.currentMap) {
+      this.add3DBuildingDetails(this.currentMap, tile, wx, topY, wz);
+    }
+
     return topY;
+  }
+
+  private add3DBuildingDetails(
+    map: MapData,
+    tile: TileData,
+    wx: number,
+    topY: number,
+    wz: number
+  ): void {
+    const getNeighbor = (nx: number, nz: number) =>
+      nx >= 0 && nz >= 0 && nx < map.width && nz < map.depth
+        ? map.tiles[nz * map.width + nx]
+        : undefined;
+
+    const timberMat = new THREE.MeshStandardMaterial({
+      color: 0x3b281c,
+      roughness: 0.85,
+      metalness: 0.06,
+    });
+    const trimMat = new THREE.MeshStandardMaterial({
+      color: 0x4f3626,
+      roughness: 0.82,
+    });
+    const windowGlowMat = new THREE.MeshStandardMaterial({
+      color: 0xffe6a3,
+      emissive: 0xffa62b,
+      emissiveIntensity: 1.55,
+      roughness: 0.25,
+    });
+    const stoneMat = new THREE.MeshStandardMaterial({
+      color: 0x676f7d,
+      roughness: 0.92,
+    });
+
+    const dirs: Array<{ dx: number; dz: number; rotY: number }> = [
+      { dx: 0, dz: -1, rotY: Math.PI },
+      { dx: 0, dz: 1, rotY: 0 },
+      { dx: -1, dz: 0, rotY: -Math.PI / 2 },
+      { dx: 1, dz: 0, rotY: Math.PI / 2 },
+    ];
+
+    const half = TILE_SIZE * 0.5;
+    let isNorthEdge = false;
+    let isWestEdge = false;
+
+    for (const d of dirs) {
+      const nb = getNeighbor(tile.x + d.dx, tile.z + d.dz);
+      const isSameRoof = nb?.terrain === 'roof' && nb.height === tile.height;
+      if (isSameRoof) continue;
+
+      if (d.dz === -1) isNorthEdge = true;
+      if (d.dx === -1) isWestEdge = true;
+
+      const sideGroup = new THREE.Group();
+      sideGroup.position.set(wx + d.dx * half, topY, wz + d.dz * half);
+      sideGroup.rotation.y = d.rotY;
+
+      // 1. Overhanging dark-oak roof eaves & cornice beam
+      const eave = new THREE.Mesh(new THREE.BoxGeometry(TILE_SIZE * 1.06, 0.13, 0.18), timberMat);
+      eave.position.set(0, -0.04, 0.04);
+      eave.castShadow = true;
+      sideGroup.add(eave);
+
+      // Corner timber corbel brackets under the eave
+      for (const bx of [-0.52, 0.52]) {
+        const bracket = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.22, 0.14), trimMat);
+        bracket.position.set(bx, -0.18, 0.01);
+        sideGroup.add(bracket);
+      }
+
+      // 2. Climbable wooden ladder if adjacent tile is walkable & 1..2 steps lower
+      const heightDiff = nb && nb.walkable ? tile.height - nb.height : 99;
+      if (nb && nb.walkable && heightDiff >= 1 && heightDiff <= 2) {
+        const ladderH = heightDiff * HEIGHT_STEP + 0.15;
+        const ladderGroup = new THREE.Group();
+        ladderGroup.position.set(0, -ladderH * 0.5, 0.06);
+        for (const railX of [-0.2, 0.2]) {
+          const rail = new THREE.Mesh(new THREE.BoxGeometry(0.06, ladderH, 0.06), trimMat);
+          rail.position.set(railX, 0, 0);
+          ladderGroup.add(rail);
+        }
+        const rungs = Math.max(3, Math.floor(ladderH / 0.22));
+        for (let r = 0; r < rungs; r++) {
+          const ry = -ladderH * 0.42 + (r / Math.max(1, rungs - 1)) * (ladderH * 0.84);
+          const rung = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.045, 0.045), timberMat);
+          rung.position.set(0, ry, 0.01);
+          ladderGroup.add(rung);
+        }
+        sideGroup.add(ladderGroup);
+      } else if (!nb || !nb.walkable || tile.height - nb.height >= 2) {
+        // 3. Warm glowing mullioned medieval window on exposed house facade
+        const winY = -0.68;
+        const frame = new THREE.Mesh(new THREE.BoxGeometry(0.54, 0.62, 0.08), timberMat);
+        frame.position.set(0, winY, 0.01);
+        const glass = new THREE.Mesh(new THREE.PlaneGeometry(0.42, 0.48), windowGlowMat);
+        glass.position.set(0, winY, 0.056);
+        const mullionV = new THREE.Mesh(new THREE.BoxGeometry(0.045, 0.50, 0.03), timberMat);
+        mullionV.position.set(0, winY, 0.055);
+        const mullionH = new THREE.Mesh(new THREE.BoxGeometry(0.44, 0.045, 0.03), timberMat);
+        mullionH.position.set(0, winY, 0.055);
+        const sill = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.08, 0.14), stoneMat);
+        sill.position.set(0, winY - 0.34, 0.04);
+        sideGroup.add(frame, glass, mullionV, mullionH, sill);
+      }
+
+      this.decorGroup.add(sideGroup);
+    }
+
+    // 4. Stone chimney stack on the north-west corner of each medieval building cluster
+    if (isNorthEdge && isWestEdge) {
+      const chimGroup = new THREE.Group();
+      chimGroup.position.set(wx - 0.46, topY, wz - 0.46);
+      const shaft = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.62, 0.32), stoneMat);
+      shaft.position.y = 0.31;
+      shaft.castShadow = true;
+      const cap = new THREE.Mesh(new THREE.BoxGeometry(0.40, 0.10, 0.40), timberMat);
+      cap.position.y = 0.65;
+      chimGroup.add(shaft, cap);
+      this.decorGroup.add(chimGroup);
+    }
   }
 
   public setHighlights(highlights: TileHighlight[]): void {
@@ -1949,7 +2273,22 @@ export class TacticalScene {
       }
 
       if (rig.isFlying) {
-        rig.bodyGroup.position.y = 0.55 + Math.sin(t * 3.2 + rig.root.position.x) * 0.1;
+        // Graceful low levitation when idle (~0.20), soaring smoothly higher (~0.48) while gliding
+        const targetHover = isMoving ? 0.48 : 0.20 + Math.sin(t * 2.6 + rig.idlePhase) * 0.055;
+        rig.bodyGroup.position.y = THREE.MathUtils.lerp(
+          rig.bodyGroup.position.y,
+          targetHover,
+          Math.min(1, dt * 8)
+        );
+        const liftRatio = THREE.MathUtils.clamp(rig.bodyGroup.position.y / 0.5, 0, 1);
+        rig.shadowDisc.scale.setScalar(1.06 - liftRatio * 0.28);
+        (rig.shadowDisc.material as THREE.MeshBasicMaterial).opacity = 0.44 - liftRatio * 0.18;
+        if (rig.flyAura) {
+          rig.flyAura.rotation.z = t * 1.15;
+          const auraPulse = 0.94 + Math.sin(t * 3.4 + rig.idlePhase) * 0.08;
+          rig.flyAura.scale.setScalar(auraPulse);
+          (rig.flyAura.material as THREE.MeshBasicMaterial).opacity = isMoving ? 0.82 : 0.55;
+        }
       } else {
         rig.bodyGroup.position.y = isMoving ? Math.abs(Math.sin(t * 14)) * 0.08 : 0;
       }
