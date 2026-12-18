@@ -800,31 +800,21 @@ export class TacticalScene {
     ctx.fillStyle = sky;
     ctx.fillRect(0, 0, 512, 288);
 
-    // Radiant golden sun glow in upper-left
-    const sunGrad = ctx.createRadialGradient(112, 54, 10, 112, 54, 130);
-    sunGrad.addColorStop(0, 'rgba(255, 253, 224, 0.98)');
-    sunGrad.addColorStop(0.3, 'rgba(255, 240, 178, 0.55)');
+    // Subtle golden sun atmospheric glow in upper-left (no chunky oval blobs)
+    const sunGrad = ctx.createRadialGradient(96, 46, 8, 96, 46, 175);
+    sunGrad.addColorStop(0, 'rgba(255, 252, 224, 0.72)');
+    sunGrad.addColorStop(0.35, 'rgba(255, 244, 194, 0.28)');
     sunGrad.addColorStop(1, 'rgba(255, 240, 178, 0)');
     ctx.fillStyle = sunGrad;
-    ctx.beginPath();
-    ctx.arc(112, 54, 130, 0, Math.PI * 2);
-    ctx.fill();
+    ctx.fillRect(0, 0, 512, 288);
 
-    // Soft painterly sunlit clouds
-    const drawCloud = (cx: number, cy: number, rx: number, ry: number) => {
-      const g = ctx.createRadialGradient(cx, cy - ry * 0.2, 4, cx, cy, rx);
-      g.addColorStop(0, 'rgba(255, 255, 255, 0.92)');
-      g.addColorStop(0.65, 'rgba(240, 248, 255, 0.55)');
-      g.addColorStop(1, 'rgba(255, 255, 255, 0)');
-      ctx.fillStyle = g;
-      ctx.beginPath();
-      ctx.ellipse(cx, cy, rx, ry, 0, 0, Math.PI * 2);
-      ctx.fill();
-    };
-    drawCloud(240, 74, 72, 26);
-    drawCloud(370, 56, 86, 30);
-    drawCloud(448, 108, 62, 22);
-    drawCloud(82, 120, 68, 22);
+    // Soft distant horizon mist band (clean FFTA sky readability)
+    const horizonMist = ctx.createLinearGradient(0, 150, 0, 288);
+    horizonMist.addColorStop(0, 'rgba(255, 255, 255, 0)');
+    horizonMist.addColorStop(0.65, weather === 'snowfall' ? 'rgba(235, 246, 255, 0.36)' : 'rgba(255, 248, 222, 0.32)');
+    horizonMist.addColorStop(1, weather === 'snowfall' ? 'rgba(205, 226, 244, 0.55)' : 'rgba(182, 224, 198, 0.38)');
+    ctx.fillStyle = horizonMist;
+    ctx.fillRect(0, 150, 512, 138);
 
     // Distant sunlit mountain silhouettes
     ctx.fillStyle = weather === 'snowfall' ? 'rgba(136, 175, 214, 0.65)' : 'rgba(92, 160, 188, 0.52)';
