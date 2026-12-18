@@ -1569,7 +1569,6 @@ body,
 
 /* 1. Ornate Beveled Chronicle Panels (Aged Espresso Velvet + Brass Filigree) */
 .panel {
-  position: relative;
   background:
     radial-gradient(ellipse at 50% 0%, rgba(212, 168, 88, 0.10) 0%, rgba(26, 19, 14, 0) 62%),
     repeating-linear-gradient(
