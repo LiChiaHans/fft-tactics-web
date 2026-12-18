@@ -121,14 +121,17 @@ export interface Hd2dGradeProfile {
 }
 
 export const HD2D_GRADE_PROFILES: Record<string, Hd2dGradeProfile> = {
-  // Moonlit rain: blue-teal shadows, warm lantern highlights
-  rainy_bridge: { shadowTint: 0xd8e6ff, highlightTint: 0xfff0d6, saturation: 1.05, contrast: 1.06, vignette: 0.42 },
-  // Amethyst canyon: violet shadows, cyan-white highlights
-  crystal_canyon: { shadowTint: 0xe6dcff, highlightTint: 0xe8fbff, saturation: 1.1, contrast: 1.05, vignette: 0.38 },
-  // Candle-lit cathedral: deep crimson shadows, golden highlights
-  cathedral: { shadowTint: 0xf2dcdc, highlightTint: 0xfff0cc, saturation: 1.04, contrast: 1.08, vignette: 0.46 },
-  // Astral citadel: indigo shadows, rose-gold highlights
-  astral_citadel: { shadowTint: 0xdcd8ff, highlightTint: 0xffeedd, saturation: 1.12, contrast: 1.06, vignette: 0.44 },
+  // Bright sunlit FFTA aesthetic: crisp sky shadows, warm golden sunlit highlights, vivid saturation
+  rainy_bridge: { shadowTint: 0xe6f2ff, highlightTint: 0xfff8e0, saturation: 1.24, contrast: 1.04, vignette: 0.16 },
+  // Amethyst crystal highlands: crisp bright cyan-lavender daylight
+  crystal_canyon: { shadowTint: 0xe8e4ff, highlightTint: 0xf0fcff, saturation: 1.22, contrast: 1.04, vignette: 0.18 },
+  // Sunlit grand cathedral: golden stained-glass warmth
+  cathedral: { shadowTint: 0xf5ebe2, highlightTint: 0xfff6d8, saturation: 1.18, contrast: 1.05, vignette: 0.20 },
+  // Astral citadel: vivid royal indigo & starlight gold
+  astral_citadel: { shadowTint: 0xe2e0ff, highlightTint: 0xfff4de, saturation: 1.22, contrast: 1.05, vignette: 0.22 },
+  // Weather overrides
+  snowfall: { shadowTint: 0xe4f3ff, highlightTint: 0xffffff, saturation: 1.12, contrast: 1.03, vignette: 0.15 },
+  thunderstorm: { shadowTint: 0xc8daf6, highlightTint: 0xeaf2ff, saturation: 1.06, contrast: 1.08, vignette: 0.28 },
 };
 
 export class Hd2dPostFx {
@@ -150,13 +153,13 @@ export class Hd2dPostFx {
     for (const p of [this.tiltH, this.tiltV, this.grade]) {
       (p.uniforms.resolution.value as THREE.Vector2).set(rw, rh);
     }
-    // Keep the blur radius visually consistent across phone / desktop sizes
-    const blur = Math.max(2.2, Math.min(4.6, rh / 220));
+    // Keep the blur radius subtle so pixel-tactics details stay bright and razor-sharp
+    const blur = Math.max(1.8, Math.min(3.4, rh / 280));
     this.tiltH.uniforms.maxBlurPx.value = blur;
     this.tiltV.uniforms.maxBlurPx.value = blur;
-    // Keep all tactical board units sharp while softly blurring distant sky and foreground ruins
+    // Keep all tactical board units crisp while softly blurring far horizon
     const portrait = h > w;
-    const band = portrait ? 0.31 : 0.27;
+    const band = portrait ? 0.34 : 0.30;
     this.tiltH.uniforms.focusHalfBand.value = band;
     this.tiltV.uniforms.focusHalfBand.value = band;
   }

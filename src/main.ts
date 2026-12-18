@@ -40,7 +40,7 @@ import {
 } from './core/combat';
 import { getReachableTiles, getTargetableTiles, getTile, getUnitAt } from './core/grid';
 import { ITEMS, SKILLS, STAGES, WEAPONS, WORLD_MAP_NODES } from './data/gameData';
-import { TacticalScene, VfxKind } from './render/scene';
+import { TacticalScene, VfxKind, WeatherKind } from './render/scene';
 import { AvailableSkillEntry, HudMode, TacticalHud } from './ui/hud';
 import { isUltimateSkill, playUltimateCutIn } from './ui/ultimateCutIn';
 import type { BattleState, DialogueLine, Facing, GameEvent, JobId, ShopEntry, SkillDef, TileData, UnitState } from './types/game';
@@ -68,6 +68,7 @@ let midBattleDialogueLines: DialogueLine[] | null = null;
 let midBattleDialogueIndex = 0;
 
 const scene = new TacticalScene(canvasContainer);
+scene.onThunderFlash = () => sfx.playThunder();
 scene.loadMap(state.map);
 scene.syncUnits(state.units, state.activeUnitId);
 
@@ -341,6 +342,7 @@ function renderAll(): void {
     saveSlots: listSaveSlots(),
     latestSaveSlotId: getLatestSaveSlotId(),
     battleSpeed,
+    weatherKind: scene.getWeather(),
     midBattleDialogueLines,
     midBattleDialogueIndex,
   });
@@ -638,6 +640,14 @@ const hud = new TacticalHud(hudRoot, {
   onToggleSpeed: () => {
     sfx.playUiClick();
     battleSpeed = battleSpeed === 1 ? 2 : 1;
+    renderAll();
+  },
+  onCycleWeather: () => {
+    sfx.playUiClick();
+    const order: WeatherKind[] = ['sunny_breeze', 'rain_storm', 'snowfall', 'thunderstorm'];
+    const idx = order.indexOf(scene.getWeather());
+    const next = order[(idx + 1) % order.length];
+    scene.setWeather(next);
     renderAll();
   },
   onUndoMove: () => {

@@ -524,8 +524,8 @@ function loadPaintedTile(path: string): THREE.Texture {
     tex.colorSpace = THREE.SRGBColorSpace;
     tex.wrapS = THREE.RepeatWrapping;
     tex.wrapT = THREE.RepeatWrapping;
-    tex.magFilter = THREE.LinearFilter;
-    tex.minFilter = THREE.LinearMipmapLinearFilter;
+    tex.magFilter = THREE.NearestFilter;
+    tex.minFilter = THREE.LinearMipmapNearestFilter;
     paintedTexCache.set(path, tex);
   }
   return tex;

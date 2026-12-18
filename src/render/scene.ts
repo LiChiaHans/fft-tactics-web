@@ -22,7 +22,6 @@ import { getStage0PaintedTileTextures } from './mapTextures';
 import { Hd2dPostFx } from './hd2dPost';
 import {
   getSoftGlowParticleTexture,
-  getStageBackdropUrl,
   getWildlifeTextures,
   StageTheme,
 } from './environmentArt';
@@ -36,6 +35,8 @@ export type VfxKind =
   | 'heal'
   | 'buff'
   | 'summon';
+
+export type WeatherKind = 'sunny_breeze' | 'rain_storm' | 'snowfall' | 'thunderstorm';
 
 export type HighlightKind = 'move' | 'attack' | 'skill' | 'ally' | 'deploy' | 'selected';
 
@@ -164,10 +165,26 @@ export class TacticalScene {
   private mapGroup = new THREE.Group();
   private decorGroup = new THREE.Group();
   private wildlifeGroup = new THREE.Group();
+  private weatherGroup = new THREE.Group();
   private highlightGroup = new THREE.Group();
   private unitGroup = new THREE.Group();
   private facingArrowGroup = new THREE.Group();
   private fxGroup = new THREE.Group();
+
+  private hemiLight!: THREE.HemisphereLight;
+  private dirLight!: THREE.DirectionalLight;
+  private rimLight!: THREE.DirectionalLight;
+  private baseDirIntensity = 1.85;
+  private currentStageTheme: StageTheme = 'rainy_bridge';
+  private currentWeather: WeatherKind = 'sunny_breeze';
+  private sunbeams: Array<{ mesh: THREE.Mesh; baseOpacity: number; phase: number }> = [];
+  private windRibbons: Array<{ mesh: THREE.Mesh; speed: number; baseZ: number; baseY: number; phase: number }> = [];
+  private snowPoints: THREE.Points | null = null;
+  private leafPoints: THREE.Points | null = null;
+  private lightningBolt: THREE.Line | null = null;
+  private lightningTimer = 3.2;
+  private lightningFlash = 0;
+  public onThunderFlash?: () => void;
 
   private swayProps: SwayPropItem[] = [];
   private birds: BirdItem[] = [];
@@ -273,27 +290,27 @@ export class TacticalScene {
     this.composer.addPass(this.hd2dPost.grade);
     this.composer.addPass(new OutputPass());
 
-    // Lighting
-    const hemi = new THREE.HemisphereLight(0xc7d2fe, 0x1e293b, 0.95);
-    this.scene.add(hemi);
+    // Bright sunlit FFTA-inspired lighting (dynamically adjusted per weather)
+    this.hemiLight = new THREE.HemisphereLight(0xbbe6ff, 0x6b9458, 1.35);
+    this.scene.add(this.hemiLight);
 
-    const dirLight = new THREE.DirectionalLight(0xfffbeb, 1.35);
-    dirLight.position.set(14, 24, 12);
-    dirLight.castShadow = true;
-    dirLight.shadow.mapSize.set(1024, 1024);
-    dirLight.shadow.bias = -0.001;
-    dirLight.shadow.camera.near = 1;
-    dirLight.shadow.camera.far = 60;
+    this.dirLight = new THREE.DirectionalLight(0xfff9e2, 1.85);
+    this.dirLight.position.set(14, 24, 12);
+    this.dirLight.castShadow = true;
+    this.dirLight.shadow.mapSize.set(1024, 1024);
+    this.dirLight.shadow.bias = -0.001;
+    this.dirLight.shadow.camera.near = 1;
+    this.dirLight.shadow.camera.far = 60;
     const d = 14;
-    dirLight.shadow.camera.left = -d;
-    dirLight.shadow.camera.right = d;
-    dirLight.shadow.camera.top = d;
-    dirLight.shadow.camera.bottom = -d;
-    this.scene.add(dirLight);
+    this.dirLight.shadow.camera.left = -d;
+    this.dirLight.shadow.camera.right = d;
+    this.dirLight.shadow.camera.top = d;
+    this.dirLight.shadow.camera.bottom = -d;
+    this.scene.add(this.dirLight);
 
-    const rimLight = new THREE.DirectionalLight(0x60a5fa, 0.45);
-    rimLight.position.set(-14, 10, -14);
-    this.scene.add(rimLight);
+    this.rimLight = new THREE.DirectionalLight(0x7dd3fc, 0.55);
+    this.rimLight.position.set(-14, 10, -14);
+    this.scene.add(this.rimLight);
 
     // Hover outline tile
     this.hoverOutline = new THREE.Mesh(
@@ -308,6 +325,7 @@ export class TacticalScene {
       this.mapGroup,
       this.decorGroup,
       this.wildlifeGroup,
+      this.weatherGroup,
       this.highlightGroup,
       this.unitGroup,
       this.facingArrowGroup,
@@ -737,63 +755,13 @@ export class TacticalScene {
         : map.id.includes('crystal') || map.name.includes('峽谷') || map.name.includes('機晶')
         ? 'crystal_canyon'
         : 'rainy_bridge';
-    this.sceneSpriteAmbient =
-      theme === 'cathedral'
-        ? 0xfff0d8
+    this.currentStageTheme = theme;
+    const defaultWeather: WeatherKind =
+      theme === 'crystal_canyon'
+        ? 'snowfall'
         : theme === 'astral_citadel'
-        ? 0xeadcff
-        : theme === 'crystal_canyon'
-        ? 0xe8e2ff
-        : 0xdce8fa;
-    this.hd2dPost.setProfile(theme);
-    const backdropUrl =
-      theme === 'rainy_bridge'
-        ? './assets/maps/stage0_backdrop.jpg'
-        : theme === 'crystal_canyon'
-        ? './assets/maps/stage_crystal_canyon_backdrop.jpg'
-        : theme === 'cathedral'
-        ? './assets/maps/stage_cathedral_backdrop.jpg'
-        : theme === 'astral_citadel'
-        ? './assets/maps/stage_astral_citadel_backdrop.jpg'
-        : getStageBackdropUrl(theme);
-    this.backdropEl.style.backgroundImage = `url("${backdropUrl}")`;
-    this.backdropEl.style.backgroundPosition = `${20 + this.angleIndex * 20}% 50%`;
-
-    const themeBgColor =
-      theme === 'cathedral'
-        ? 0x140c14
-        : theme === 'astral_citadel'
-        ? 0x09061a
-        : theme === 'crystal_canyon'
-        ? 0x140929
-        : 0x090e1d;
-
-    // Load backdrop into scene.background so EffectComposer + UnrealBloomPass renders it cleanly
-    const img = new Image();
-    img.onload = () => {
-      if (this.bgTexture) {
-        this.bgTexture.dispose();
-      }
-      const tex = new THREE.Texture(img);
-      tex.colorSpace = THREE.SRGBColorSpace;
-      tex.needsUpdate = true;
-      this.bgTexture = tex;
-      this.scene.background = tex;
-    };
-    img.src = backdropUrl;
-    if (!this.scene.background) {
-      this.scene.background = new THREE.Color(themeBgColor);
-    }
-
-    const fogColor =
-      theme === 'cathedral'
-        ? 0x221218
-        : theme === 'astral_citadel'
-        ? 0x130a2b
-        : theme === 'crystal_canyon'
-        ? 0x160d2a
-        : 0x0b1120;
-    this.scene.fog = new THREE.FogExp2(fogColor, 0.012);
+        ? 'thunderstorm'
+        : 'sunny_breeze';
 
     for (const tile of map.tiles) {
       const wp = this.gridToWorld(tile.x, tile.z);
@@ -804,10 +772,401 @@ export class TacticalScene {
     this.buildChasmMist(map, theme);
     this.populateScenery(map, theme);
     this.populateWildlifeAndWeather(map, theme);
+    this.setWeather(defaultWeather);
+  }
 
+  public getWeather(): WeatherKind {
+    return this.currentWeather;
+  }
+
+  private createBrightSkyBackdrop(weather: WeatherKind): string {
+    const c = document.createElement('canvas');
+    c.width = 512;
+    c.height = 288;
+    const ctx = c.getContext('2d')!;
+    const sky = ctx.createLinearGradient(0, 0, 0, 288);
+    if (weather === 'snowfall') {
+      sky.addColorStop(0, '#4c8fd6');
+      sky.addColorStop(0.48, '#93c8f4');
+      sky.addColorStop(0.82, '#dceeff');
+      sky.addColorStop(1, '#c4dcf2');
+    } else {
+      // Iconic FFTA radiant cerulean sky fading to warm golden-cream sunlit horizon
+      sky.addColorStop(0, '#1d86e8');
+      sky.addColorStop(0.42, '#5ec2ff');
+      sky.addColorStop(0.76, '#bde8ff');
+      sky.addColorStop(1, '#fff3cf');
+    }
+    ctx.fillStyle = sky;
+    ctx.fillRect(0, 0, 512, 288);
+
+    // Radiant golden sun glow in upper-left
+    const sunGrad = ctx.createRadialGradient(112, 54, 10, 112, 54, 130);
+    sunGrad.addColorStop(0, 'rgba(255, 253, 224, 0.98)');
+    sunGrad.addColorStop(0.3, 'rgba(255, 240, 178, 0.55)');
+    sunGrad.addColorStop(1, 'rgba(255, 240, 178, 0)');
+    ctx.fillStyle = sunGrad;
+    ctx.beginPath();
+    ctx.arc(112, 54, 130, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Soft painterly sunlit clouds
+    const drawCloud = (cx: number, cy: number, rx: number, ry: number) => {
+      const g = ctx.createRadialGradient(cx, cy - ry * 0.2, 4, cx, cy, rx);
+      g.addColorStop(0, 'rgba(255, 255, 255, 0.92)');
+      g.addColorStop(0.65, 'rgba(240, 248, 255, 0.55)');
+      g.addColorStop(1, 'rgba(255, 255, 255, 0)');
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.ellipse(cx, cy, rx, ry, 0, 0, Math.PI * 2);
+      ctx.fill();
+    };
+    drawCloud(240, 74, 72, 26);
+    drawCloud(370, 56, 86, 30);
+    drawCloud(448, 108, 62, 22);
+    drawCloud(82, 120, 68, 22);
+
+    // Distant sunlit mountain silhouettes
+    ctx.fillStyle = weather === 'snowfall' ? 'rgba(136, 175, 214, 0.65)' : 'rgba(92, 160, 188, 0.52)';
+    ctx.beginPath();
+    ctx.moveTo(0, 226);
+    ctx.lineTo(74, 152);
+    ctx.lineTo(148, 194);
+    ctx.lineTo(246, 142);
+    ctx.lineTo(342, 190);
+    ctx.lineTo(432, 148);
+    ctx.lineTo(512, 198);
+    ctx.lineTo(512, 288);
+    ctx.lineTo(0, 288);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.fillStyle = weather === 'snowfall' ? 'rgba(176, 206, 232, 0.72)' : 'rgba(104, 172, 128, 0.45)';
+    ctx.beginPath();
+    ctx.moveTo(0, 248);
+    ctx.lineTo(118, 202);
+    ctx.lineTo(222, 232);
+    ctx.lineTo(356, 198);
+    ctx.lineTo(476, 226);
+    ctx.lineTo(512, 214);
+    ctx.lineTo(512, 288);
+    ctx.lineTo(0, 288);
+    ctx.closePath();
+    ctx.fill();
+
+    return c.toDataURL('image/png');
+  }
+
+  private buildSunbeamTexture(): THREE.CanvasTexture {
+    const c = document.createElement('canvas');
+    c.width = 128;
+    c.height = 256;
+    const ctx = c.getContext('2d')!;
+    const g = ctx.createLinearGradient(0, 0, 0, 256);
+    g.addColorStop(0, 'rgba(255, 248, 200, 0.0)');
+    g.addColorStop(0.18, 'rgba(255, 246, 192, 0.48)');
+    g.addColorStop(0.65, 'rgba(255, 236, 165, 0.24)');
+    g.addColorStop(1, 'rgba(255, 236, 165, 0.0)');
+    ctx.fillStyle = g;
+    // Soft horizontal bell fade so beam edges are silky
+    const hg = ctx.createLinearGradient(0, 0, 128, 0);
+    hg.addColorStop(0, 'rgba(255,255,255,0)');
+    hg.addColorStop(0.35, 'rgba(255,255,255,1)');
+    hg.addColorStop(0.65, 'rgba(255,255,255,1)');
+    hg.addColorStop(1, 'rgba(255,255,255,0)');
+    ctx.fillRect(0, 0, 128, 256);
+    ctx.globalCompositeOperation = 'destination-in';
+    ctx.fillStyle = hg;
+    ctx.fillRect(0, 0, 128, 256);
+    const tex = new THREE.CanvasTexture(c);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    return tex;
+  }
+
+  private buildWindRibbonTexture(): THREE.CanvasTexture {
+    const c = document.createElement('canvas');
+    c.width = 256;
+    c.height = 64;
+    const ctx = c.getContext('2d')!;
+    ctx.clearRect(0, 0, 256, 64);
+    const g = ctx.createLinearGradient(0, 32, 256, 32);
+    g.addColorStop(0, 'rgba(255,255,255,0)');
+    g.addColorStop(0.28, 'rgba(235, 250, 255, 0.78)');
+    g.addColorStop(0.7, 'rgba(255, 255, 255, 0.55)');
+    g.addColorStop(1, 'rgba(255,255,255,0)');
+    ctx.strokeStyle = g;
+    ctx.lineWidth = 5;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(8, 38);
+    ctx.bezierCurveTo(74, 14, 152, 50, 246, 22);
+    ctx.stroke();
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.moveTo(28, 46);
+    ctx.bezierCurveTo(96, 24, 168, 54, 232, 34);
+    ctx.stroke();
+    const tex = new THREE.CanvasTexture(c);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    return tex;
+  }
+
+  public setWeather(weather: WeatherKind): void {
+    this.currentWeather = weather;
+    this.clearAndDisposeGroup(this.weatherGroup);
+    this.sunbeams = [];
+    this.windRibbons = [];
+    this.snowPoints = null;
+    this.leafPoints = null;
+    this.rainPoints = null;
+    this.lightningBolt = null;
+    this.lightningFlash = 0;
+
+    const theme = this.currentStageTheme;
+    const glowTex = getSoftGlowParticleTexture();
+
+    // 1. Lighting, fog, sprite ambient & backdrop per weather
+    let backdropUrl =
+      theme === 'crystal_canyon'
+        ? './assets/maps/stage_crystal_canyon_backdrop.jpg'
+        : theme === 'cathedral'
+        ? './assets/maps/stage_cathedral_backdrop.jpg'
+        : theme === 'astral_citadel'
+        ? './assets/maps/stage_astral_citadel_backdrop.jpg'
+        : './assets/maps/stage0_backdrop.jpg';
+
+    if (weather === 'sunny_breeze') {
+      this.hemiLight.color.setHex(0xbbe6ff);
+      this.hemiLight.groundColor.setHex(0x6e9856);
+      this.hemiLight.intensity = 1.42;
+      this.dirLight.color.setHex(0xfff9de);
+      this.baseDirIntensity = 1.92;
+      this.dirLight.intensity = this.baseDirIntensity;
+      this.rimLight.color.setHex(0x88d8ff);
+      this.rimLight.intensity = 0.6;
+      this.sceneSpriteAmbient = 0xffffff;
+      this.scene.fog = new THREE.FogExp2(0xc4e8ff, 0.0055);
+      this.hd2dPost.setProfile(theme);
+      if (theme === 'rainy_bridge') {
+        backdropUrl = this.createBrightSkyBackdrop('sunny_breeze');
+      }
+    } else if (weather === 'snowfall') {
+      this.hemiLight.color.setHex(0xd6eeff);
+      this.hemiLight.groundColor.setHex(0x7c9cb8);
+      this.hemiLight.intensity = 1.38;
+      this.dirLight.color.setHex(0xf2f9ff);
+      this.baseDirIntensity = 1.65;
+      this.dirLight.intensity = this.baseDirIntensity;
+      this.rimLight.color.setHex(0xbae6fd);
+      this.rimLight.intensity = 0.65;
+      this.sceneSpriteAmbient = 0xf4f9ff;
+      this.scene.fog = new THREE.FogExp2(0xd6ecff, 0.0085);
+      this.hd2dPost.setProfile('snowfall');
+      if (theme === 'rainy_bridge') {
+        backdropUrl = this.createBrightSkyBackdrop('snowfall');
+      }
+    } else if (weather === 'thunderstorm') {
+      this.hemiLight.color.setHex(0x8fa8d4);
+      this.hemiLight.groundColor.setHex(0x283548);
+      this.hemiLight.intensity = 1.05;
+      this.dirLight.color.setHex(0xd8e8ff);
+      this.baseDirIntensity = 1.28;
+      this.dirLight.intensity = this.baseDirIntensity;
+      this.rimLight.color.setHex(0x60a5fa);
+      this.rimLight.intensity = 0.72;
+      this.sceneSpriteAmbient = 0xdce8fa;
+      this.scene.fog = new THREE.FogExp2(0x162238, 0.011);
+      this.hd2dPost.setProfile('thunderstorm');
+    } else {
+      // rain_storm
+      this.hemiLight.color.setHex(0xa8c6e8);
+      this.hemiLight.groundColor.setHex(0x3a4e5c);
+      this.hemiLight.intensity = 1.18;
+      this.dirLight.color.setHex(0xe8f2ff);
+      this.baseDirIntensity = 1.48;
+      this.dirLight.intensity = this.baseDirIntensity;
+      this.rimLight.color.setHex(0x7dd3fc);
+      this.rimLight.intensity = 0.62;
+      this.sceneSpriteAmbient = 0xeaf2ff;
+      this.scene.fog = new THREE.FogExp2(0x1d2d44, 0.009);
+      this.hd2dPost.setProfile(theme);
+    }
+
+    this.backdropEl.style.backgroundImage = `url("${backdropUrl}")`;
+    this.backdropEl.style.backgroundPosition = `${20 + this.angleIndex * 20}% 50%`;
+    const img = new Image();
+    img.onload = () => {
+      if (this.bgTexture) this.bgTexture.dispose();
+      const tex = new THREE.Texture(img);
+      tex.colorSpace = THREE.SRGBColorSpace;
+      tex.needsUpdate = true;
+      this.bgTexture = tex;
+      this.scene.background = tex;
+    };
+    img.src = backdropUrl;
+
+    // Update all unit sprite ambient tints immediately
     for (const [id, rig] of this.unitRigs.entries()) {
       const u = this.unitStates.get(id);
       if (u) applyUnitStatusTint(rig, u, this.sceneSpriteAmbient);
+    }
+
+    // 2. Volumetric Sunbeams (God Rays) + Wind Gust Ribbons + Floating Leaves (sunny_breeze)
+    if (weather === 'sunny_breeze') {
+      const beamTex = this.buildSunbeamTexture();
+      const beamSpecs: Array<[number, number, number, number]> = [
+        [-4.5, 5.2, -3.0, 0.24],
+        [-0.8, 5.8, -0.5, 0.28],
+        [3.2, 5.4, 2.2, 0.22],
+        [6.0, 5.0, -2.5, 0.19],
+      ];
+      beamSpecs.forEach(([bx, by, bz, op], idx) => {
+        const mat = new THREE.MeshBasicMaterial({
+          map: beamTex,
+          color: 0xfff5c2,
+          transparent: true,
+          opacity: op,
+          depthWrite: false,
+          blending: THREE.AdditiveBlending,
+          side: THREE.DoubleSide,
+        });
+        const mesh = new THREE.Mesh(new THREE.PlaneGeometry(3.8, 16.5), mat);
+        mesh.position.set(bx, by, bz);
+        mesh.rotation.z = -0.44;
+        mesh.rotation.y = Math.PI * 0.25;
+        this.weatherGroup.add(mesh);
+        this.sunbeams.push({ mesh, baseOpacity: op, phase: idx * 1.4 });
+      });
+
+      // Curved sweeping wind-gust ribbons
+      const windTex = this.buildWindRibbonTexture();
+      for (let i = 0; i < 4; i++) {
+        const mat = new THREE.MeshBasicMaterial({
+          map: windTex,
+          color: 0xffffff,
+          transparent: true,
+          opacity: 0.48,
+          depthWrite: false,
+          blending: THREE.AdditiveBlending,
+          side: THREE.DoubleSide,
+        });
+        const ribbon = new THREE.Mesh(new THREE.PlaneGeometry(4.6, 1.0), mat);
+        const baseY = 1.6 + i * 0.95;
+        const baseZ = -5.5 + i * 3.8;
+        ribbon.position.set(-14 + i * 7, baseY, baseZ);
+        ribbon.rotation.x = -0.35;
+        this.weatherGroup.add(ribbon);
+        this.windRibbons.push({ mesh: ribbon, speed: 5.2 + i * 0.85, baseZ, baseY, phase: i * 1.7 });
+      }
+
+      // Sunlit drifting emerald-gold leaves / petals
+      const leafCount = 26;
+      const lPos = new Float32Array(leafCount * 3);
+      for (let i = 0; i < leafCount; i++) {
+        lPos[i * 3] = (Math.random() - 0.5) * 20;
+        lPos[i * 3 + 1] = 1.0 + Math.random() * 6.5;
+        lPos[i * 3 + 2] = (Math.random() - 0.5) * 20;
+      }
+      const lGeo = new THREE.BufferGeometry();
+      lGeo.setAttribute('position', new THREE.BufferAttribute(lPos, 3));
+      const lMat = new THREE.PointsMaterial({
+        map: glowTex,
+        color: 0xd9f99d,
+        size: 0.28,
+        transparent: true,
+        opacity: 0.88,
+        depthWrite: false,
+      });
+      this.leafPoints = new THREE.Points(lGeo, lMat);
+      this.weatherGroup.add(this.leafPoints);
+    }
+
+    // 3. Rain / Thunderstorm + Forked Sky Lightning Bolt
+    if (weather === 'rain_storm' || weather === 'thunderstorm') {
+      const rainCount = weather === 'thunderstorm' ? 180 : 115;
+      const rPos = new Float32Array(rainCount * 3);
+      for (let i = 0; i < rainCount; i++) {
+        rPos[i * 3] = (Math.random() - 0.5) * 24;
+        rPos[i * 3 + 1] = Math.random() * 14;
+        rPos[i * 3 + 2] = (Math.random() - 0.5) * 24;
+      }
+      const rGeo = new THREE.BufferGeometry();
+      rGeo.setAttribute('position', new THREE.BufferAttribute(rPos, 3));
+      const rMat = new THREE.PointsMaterial({
+        map: glowTex,
+        color: 0xdbeafe,
+        size: weather === 'thunderstorm' ? 0.22 : 0.18,
+        transparent: true,
+        opacity: 0.62,
+        depthWrite: false,
+      });
+      this.rainPoints = new THREE.Points(rGeo, rMat);
+      this.weatherGroup.add(this.rainPoints);
+
+      if (weather === 'thunderstorm') {
+        // Wind-gust ribbons for storm intensity
+        const windTex = this.buildWindRibbonTexture();
+        for (let i = 0; i < 3; i++) {
+          const mat = new THREE.MeshBasicMaterial({
+            map: windTex,
+            color: 0xbae6fd,
+            transparent: true,
+            opacity: 0.42,
+            depthWrite: false,
+            blending: THREE.AdditiveBlending,
+            side: THREE.DoubleSide,
+          });
+          const ribbon = new THREE.Mesh(new THREE.PlaneGeometry(5.2, 1.1), mat);
+          const baseY = 2.0 + i * 1.2;
+          const baseZ = -4 + i * 4;
+          ribbon.position.set(-14 + i * 8, baseY, baseZ);
+          ribbon.rotation.x = -0.35;
+          this.weatherGroup.add(ribbon);
+          this.windRibbons.push({ mesh: ribbon, speed: 8.5 + i * 1.2, baseZ, baseY, phase: i * 2.1 });
+        }
+
+        // Background jagged lightning bolt
+        const boltPts = [
+          new THREE.Vector3(-4, 15, -11),
+          new THREE.Vector3(-3.1, 11.8, -11),
+          new THREE.Vector3(-4.4, 9.2, -11),
+          new THREE.Vector3(-2.6, 6.4, -11),
+          new THREE.Vector3(-3.8, 3.2, -11),
+          new THREE.Vector3(-2.2, 0.5, -11),
+        ];
+        const boltGeo = new THREE.BufferGeometry().setFromPoints(boltPts);
+        const boltMat = new THREE.LineBasicMaterial({
+          color: 0xe0f2fe,
+          transparent: true,
+          opacity: 0,
+        });
+        this.lightningBolt = new THREE.Line(boltGeo, boltMat);
+        this.weatherGroup.add(this.lightningBolt);
+        this.lightningTimer = 1.6;
+      }
+    }
+
+    // 4. Swirling Snowfall
+    if (weather === 'snowfall') {
+      const snowCount = 190;
+      const sPos = new Float32Array(snowCount * 3);
+      for (let i = 0; i < snowCount; i++) {
+        sPos[i * 3] = (Math.random() - 0.5) * 24;
+        sPos[i * 3 + 1] = Math.random() * 14;
+        sPos[i * 3 + 2] = (Math.random() - 0.5) * 24;
+      }
+      const sGeo = new THREE.BufferGeometry();
+      sGeo.setAttribute('position', new THREE.BufferAttribute(sPos, 3));
+      const sMat = new THREE.PointsMaterial({
+        map: glowTex,
+        color: 0xffffff,
+        size: 0.34,
+        transparent: true,
+        opacity: 0.92,
+        depthWrite: false,
+      });
+      this.snowPoints = new THREE.Points(sGeo, sMat);
+      this.weatherGroup.add(this.snowPoints);
     }
   }
 
@@ -1433,27 +1792,6 @@ export class TacticalScene {
       });
       this.fireflyPoints = new THREE.Points(geo, mat);
       this.wildlifeGroup.add(this.fireflyPoints);
-
-      // Gentle slanted rain droplets
-      const rainCount = 85;
-      const rPos = new Float32Array(rainCount * 3);
-      for (let i = 0; i < rainCount; i++) {
-        rPos[i * 3] = (Math.random() - 0.5) * 24;
-        rPos[i * 3 + 1] = Math.random() * 14;
-        rPos[i * 3 + 2] = (Math.random() - 0.5) * 24;
-      }
-      const rGeo = new THREE.BufferGeometry();
-      rGeo.setAttribute('position', new THREE.BufferAttribute(rPos, 3));
-      const rMat = new THREE.PointsMaterial({
-        map: glowTex,
-        color: 0xbfdbfe,
-        size: 0.16,
-        transparent: true,
-        opacity: 0.42,
-        depthWrite: false,
-      });
-      this.rainPoints = new THREE.Points(rGeo, rMat);
-      this.wildlifeGroup.add(this.rainPoints);
     } else if (theme === 'cathedral') {
       const moteCount = 18;
       const pos = new Float32Array(moteCount * 3);
@@ -1615,19 +1953,29 @@ export class TacticalScene {
     const isWater = tile.terrain === 'water';
     const isCrystal = tile.terrain === 'crystal';
 
-    // Deterministic per-tile subtle tonal variation so grass/stone/roof don't look stamped
+    // Deterministic per-tile bright FFTA-inspired sunlit tonal variation
     const tileHash = Math.abs((tile.x * 73856093) ^ (tile.z * 19349663));
     const toneMul =
       tile.terrain === 'grass' || tile.terrain === 'stone' || tile.terrain === 'roof'
-        ? 0.92 + ((tileHash % 15) / 100)
+        ? 0.94 + ((tileHash % 14) / 100)
         : 1.0;
-    const topTint = new THREE.Color(toneMul, toneMul * (tile.terrain === 'grass' ? 1.01 : 1.0), toneMul);
+    const baseHex =
+      tile.terrain === 'grass'
+        ? 0xcff59a
+        : tile.terrain === 'stone'
+        ? 0xf4ebd8
+        : tile.terrain === 'water'
+        ? 0x7ae2ff
+        : tile.terrain === 'roof'
+        ? 0xf6d8ba
+        : 0xffffff;
+    const topTint = new THREE.Color(baseHex).multiplyScalar(toneMul);
 
     const sideMat = new THREE.MeshStandardMaterial({
       map: tex.side,
-      color: tile.terrain === 'roof' ? 0xe5dfd4 : useStage0Painted ? 0xc2c8d6 : 0xffffff,
+      color: tile.terrain === 'roof' ? 0xf2eadc : useStage0Painted ? 0xe4d9c3 : 0xffffff,
       vertexColors: true,
-      roughness: 0.88,
+      roughness: 0.86,
     });
     const topMat = new THREE.MeshStandardMaterial({
       map: tex.top,
@@ -2843,15 +3191,96 @@ export class TacticalScene {
     if (this.rainPoints) {
       const posAttr = this.rainPoints.geometry.getAttribute('position') as THREE.BufferAttribute;
       const arr = posAttr.array as Float32Array;
+      const windX = this.currentWeather === 'thunderstorm' ? 4.8 : 2.2;
+      const fallY = this.currentWeather === 'thunderstorm' ? 15.5 : 11.5;
       for (let i = 0; i < arr.length / 3; i++) {
-        arr[i * 3] -= 2.2 * dt;
-        arr[i * 3 + 1] -= 11.5 * dt;
+        arr[i * 3] -= windX * dt;
+        arr[i * 3 + 1] -= fallY * dt;
         if (arr[i * 3 + 1] < 0) {
           arr[i * 3] = (Math.random() - 0.5) * 24;
           arr[i * 3 + 1] = 14;
         }
       }
       posAttr.needsUpdate = true;
+    }
+
+    // Dynamic volumetric sunbeams + dappled cloud-light modulation
+    if (this.sunbeams.length > 0) {
+      const cloudWave = 0.92 + Math.sin(t * 0.65) * 0.12 + Math.sin(t * 1.15) * 0.05;
+      this.dirLight.intensity = this.baseDirIntensity * cloudWave;
+      for (const sb of this.sunbeams) {
+        const pulse = 0.72 + Math.sin(t * 1.1 + sb.phase) * 0.28;
+        (sb.mesh.material as THREE.MeshBasicMaterial).opacity = sb.baseOpacity * pulse;
+        sb.mesh.position.x += Math.sin(t * 0.4 + sb.phase) * dt * 0.18;
+      }
+    }
+
+    // Sweeping wind-gust ribbons across the battlefield
+    for (const wr of this.windRibbons) {
+      wr.mesh.position.x += wr.speed * dt;
+      wr.mesh.position.y = wr.baseY + Math.sin(t * 2.2 + wr.phase) * 0.28;
+      wr.mesh.position.z = wr.baseZ + Math.cos(t * 1.4 + wr.phase) * 0.35;
+      if (wr.mesh.position.x > 14) {
+        wr.mesh.position.x = -14;
+      }
+    }
+
+    // Drifting sunlit leaves
+    if (this.leafPoints) {
+      const posAttr = this.leafPoints.geometry.getAttribute('position') as THREE.BufferAttribute;
+      const arr = posAttr.array as Float32Array;
+      for (let i = 0; i < arr.length / 3; i++) {
+        arr[i * 3] += (1.8 + (i % 3) * 0.4) * dt;
+        arr[i * 3 + 1] -= (0.35 + (i % 2) * 0.2) * dt;
+        arr[i * 3 + 2] += Math.sin(t * 2.0 + i) * 0.7 * dt;
+        if (arr[i * 3] > 11 || arr[i * 3 + 1] < 0.2) {
+          arr[i * 3] = -11;
+          arr[i * 3 + 1] = 2.5 + Math.random() * 5.5;
+        }
+      }
+      posAttr.needsUpdate = true;
+    }
+
+    // Swirling snowflakes
+    if (this.snowPoints) {
+      const posAttr = this.snowPoints.geometry.getAttribute('position') as THREE.BufferAttribute;
+      const arr = posAttr.array as Float32Array;
+      for (let i = 0; i < arr.length / 3; i++) {
+        arr[i * 3] += Math.sin(t * 1.4 + i * 0.7) * 0.85 * dt;
+        arr[i * 3 + 1] -= (1.55 + (i % 3) * 0.35) * dt;
+        arr[i * 3 + 2] += Math.cos(t * 1.1 + i * 0.5) * 0.55 * dt;
+        if (arr[i * 3 + 1] < 0) {
+          arr[i * 3] = (Math.random() - 0.5) * 24;
+          arr[i * 3 + 1] = 14;
+        }
+      }
+      posAttr.needsUpdate = true;
+    }
+
+    // Background thunderstorm lightning flashes + forked sky bolt
+    if (this.currentWeather === 'thunderstorm') {
+      this.lightningTimer -= rawDt;
+      if (this.lightningTimer <= 0) {
+        this.lightningFlash = 1.0;
+        this.lightningTimer = 4.2 + Math.random() * 4.5;
+        if (this.lightningBolt) {
+          this.lightningBolt.position.x = (Math.random() - 0.5) * 10;
+        }
+        this.onThunderFlash?.();
+      }
+      if (this.lightningFlash > 0) {
+        this.lightningFlash = Math.max(0, this.lightningFlash - rawDt * 3.4);
+        const flicker = this.lightningFlash > 0.65 || (this.lightningFlash > 0.25 && this.lightningFlash < 0.42) ? 1 : 0.2;
+        this.dirLight.intensity = this.baseDirIntensity + this.lightningFlash * flicker * 3.8;
+        if (this.lightningBolt) {
+          (this.lightningBolt.material as THREE.LineBasicMaterial).opacity = this.lightningFlash * flicker;
+        }
+      } else {
+        this.dirLight.intensity = this.baseDirIntensity;
+        if (this.lightningBolt) {
+          (this.lightningBolt.material as THREE.LineBasicMaterial).opacity = 0;
+        }
+      }
     }
 
     if (this.chasmMistTex) {

@@ -71,6 +71,7 @@ export interface HudRenderContext {
   hasNextStage: boolean;
   isMuted: boolean;
   battleSpeed?: 1 | 2;
+  weatherKind?: 'sunny_breeze' | 'rain_storm' | 'snowfall' | 'thunderstorm';
   midBattleDialogueLines?: DialogueLine[] | null;
   midBattleDialogueIndex?: number;
   saveSlots?: Array<SaveSlotSummary | null>;
@@ -83,6 +84,7 @@ export interface HudCallbacks {
   onZoomIn?: () => void;
   onZoomOut?: () => void;
   onToggleSpeed?: () => void;
+  onCycleWeather?: () => void;
   onToggleMute: () => void;
   onNewGame?: () => void;
   onContinueLatest?: () => void;
@@ -284,7 +286,7 @@ export class TacticalHud {
             <div class="title-eyebrow">ASTRAL CHRONICLES · TACTICAL RPG</div>
             <div class="title-heading">星紋斷章：艾爾多利亞戰記</div>
             <div class="title-divider">
-              <span></span><i>◆</i><em class="title-ver">VER 2.4</em><i>◆</i><span></span>
+              <span></span><i>◆</i><em class="title-ver">VER 2.5</em><i>◆</i><span></span>
             </div>
           </div>
           <div class="title-heroes">
@@ -377,7 +379,16 @@ export class TacticalHud {
               ? `<button class="btn" id="btn-rot-left" title="左轉 90° (Q)">↺ Q</button>
                  <button class="btn" id="btn-rot-right" title="右轉 90° (E)">↻ E</button>
                  <button class="btn" id="btn-zoom-in" title="放大地圖">🔍+</button>
-                 <button class="btn" id="btn-zoom-out" title="縮小地圖">🔍-</button>`
+                 <button class="btn" id="btn-zoom-out" title="縮小地圖">🔍-</button>
+                 <button class="btn" id="btn-weather-toggle" title="切換地圖天候特效（晴風/細雨/飄雪/雷暴）">${
+                   ctx.weatherKind === 'snowfall'
+                     ? '❄️ 飄雪'
+                     : ctx.weatherKind === 'thunderstorm'
+                     ? '⚡ 雷暴'
+                     : ctx.weatherKind === 'rain_storm'
+                     ? '🌧️ 細雨'
+                     : '☀️ 晴風'
+                 }</button>`
               : ''
           }
           ${
@@ -2009,6 +2020,7 @@ export class TacticalHud {
     q('btn-zoom-in')?.addEventListener('click', () => this.cb.onZoomIn?.());
     q('btn-zoom-out')?.addEventListener('click', () => this.cb.onZoomOut?.());
     q('btn-speed-toggle')?.addEventListener('click', () => this.cb.onToggleSpeed?.());
+    q('btn-weather-toggle')?.addEventListener('click', () => this.cb.onCycleWeather?.());
     q('btn-mute')?.addEventListener('click', () => this.cb.onToggleMute());
     q('btn-title-mute')?.addEventListener('click', () => this.cb.onToggleMute());
     q('btn-start-battle')?.addEventListener('click', () => this.cb.onStartBattle());

@@ -191,6 +191,14 @@ export class SfxPlayer {
     });
   }
 
+  public playThunder(): void {
+    // Distant rolling thunderclap: initial crack + low rumbling sub-bass decay
+    this.playNoiseBurst(0.28, 0.14, 0);
+    this.playTone(95, 32, 0.65, 'sawtooth', 0.14, 0.04);
+    this.playNoiseBurst(0.85, 0.11, 0.16);
+    this.playTone(62, 26, 0.9, 'sine', 0.16, 0.22);
+  }
+
   public playDefeat(): void {
     const notes = [330, 293.66, 261.63, 196];
     notes.forEach((freq, idx) => {
