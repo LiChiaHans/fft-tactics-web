@@ -9,6 +9,7 @@ import {
   buildUnitMesh,
   setUnitAnimPose,
   setUnitFlipX,
+  setUnitViewSide,
   setUnitSpritePose,
   triggerUnitHitFlash,
   UnitVisualRig,
@@ -18,6 +19,7 @@ import {
 } from './models';
 import { getTerrainTileTextures } from './pixelArt';
 import { getStage0PaintedTileTextures } from './mapTextures';
+import { Hd2dPostFx } from './hd2dPost';
 import {
   getPropTexture,
   getSoftGlowParticleTexture,
@@ -156,7 +158,10 @@ export class TacticalScene {
   private renderer: THREE.WebGLRenderer;
   private composer: EffectComposer;
   private bloomPass: UnrealBloomPass;
+  private hd2dPost: Hd2dPostFx;
   private bgTexture: THREE.Texture | null = null;
+  private chasmMistTex: THREE.CanvasTexture | null = null;
+  private sceneSpriteAmbient = 0xdce8fa;
 
   private mapGroup = new THREE.Group();
   private decorGroup = new THREE.Group();
@@ -258,8 +263,14 @@ export class TacticalScene {
 
     this.composer = new EffectComposer(this.renderer);
     this.composer.addPass(new RenderPass(this.scene, this.camera));
-    this.bloomPass = new UnrealBloomPass(new THREE.Vector2(w, h), 0.40, 0.32, 0.78);
+    this.bloomPass = new UnrealBloomPass(new THREE.Vector2(w, h), 0.34, 0.30, 0.80);
     this.composer.addPass(this.bloomPass);
+    this.hd2dPost = new Hd2dPostFx();
+    this.hd2dPost.setSize(w, h, this.renderer.getPixelRatio());
+    this.hd2dPost.setProfile('rainy_bridge');
+    this.composer.addPass(this.hd2dPost.tiltH);
+    this.composer.addPass(this.hd2dPost.tiltV);
+    this.composer.addPass(this.hd2dPost.grade);
     this.composer.addPass(new OutputPass());
 
     // Lighting
@@ -419,6 +430,8 @@ export class TacticalScene {
     this.renderer.setSize(w, h);
     this.composer.setSize(w, h);
     this.bloomPass.setSize(w, h);
+    this.hd2dPost.setSize(w, h, this.renderer.getPixelRatio());
+    this.hd2dPost.setZoom(this.zoomFactor);
   };
 
   private handleWheel = (e: WheelEvent): void => {
@@ -724,9 +737,24 @@ export class TacticalScene {
         : map.id.includes('crystal') || map.name.includes('峽谷') || map.name.includes('機晶')
         ? 'crystal_canyon'
         : 'rainy_bridge';
+    this.sceneSpriteAmbient =
+      theme === 'cathedral'
+        ? 0xfff0d8
+        : theme === 'astral_citadel'
+        ? 0xeadcff
+        : theme === 'crystal_canyon'
+        ? 0xe8e2ff
+        : 0xdce8fa;
+    this.hd2dPost.setProfile(theme);
     const backdropUrl =
       theme === 'rainy_bridge'
         ? './assets/maps/stage0_backdrop.jpg'
+        : theme === 'crystal_canyon'
+        ? './assets/maps/stage_crystal_canyon_backdrop.jpg'
+        : theme === 'cathedral'
+        ? './assets/maps/stage_cathedral_backdrop.jpg'
+        : theme === 'astral_citadel'
+        ? './assets/maps/stage_astral_citadel_backdrop.jpg'
         : getStageBackdropUrl(theme);
     this.backdropEl.style.backgroundImage = `url("${backdropUrl}")`;
     this.backdropEl.style.backgroundPosition = `${20 + this.angleIndex * 20}% 50%`;
@@ -773,8 +801,107 @@ export class TacticalScene {
       this.tileTopY.set(`${tile.x},${tile.z}`, topY);
     }
 
+    this.buildChasmMist(map, theme);
     this.populateScenery(map, theme);
     this.populateWildlifeAndWeather(map, theme);
+
+    for (const [id, rig] of this.unitRigs.entries()) {
+      const u = this.unitStates.get(id);
+      if (u) applyUnitStatusTint(rig, u, this.sceneSpriteAmbient);
+    }
+  }
+
+  private getChasmMistTexture(): THREE.CanvasTexture {
+    if (this.chasmMistTex) return this.chasmMistTex;
+    const canvas = document.createElement('canvas');
+    canvas.width = 256;
+    canvas.height = 256;
+    const ctx = canvas.getContext('2d')!;
+    ctx.clearRect(0, 0, 256, 256);
+    const puffs = [
+      [64, 70, 68, 0.24],
+      [172, 62, 74, 0.2],
+      [120, 140, 86, 0.28],
+      [215, 175, 62, 0.22],
+      [42, 196, 66, 0.22],
+      [148, 224, 58, 0.18],
+    ];
+    for (const [x, y, r, a] of puffs) {
+      const g = ctx.createRadialGradient(x, y, 4, x, y, r);
+      g.addColorStop(0, `rgba(210, 228, 255, ${a})`);
+      g.addColorStop(0.55, `rgba(164, 192, 232, ${a * 0.45})`);
+      g.addColorStop(1, 'rgba(130, 160, 210, 0)');
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.arc(x, y, r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.wrapS = THREE.RepeatWrapping;
+    tex.wrapT = THREE.RepeatWrapping;
+    tex.repeat.set(3, 1.2);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    this.chasmMistTex = tex;
+    return tex;
+  }
+
+  private buildChasmMist(map: MapData, theme: StageTheme): void {
+    const chasmTiles = map.tiles.filter((t) => t.terrain === 'chasm');
+    if (chasmTiles.length === 0) return;
+
+    let minX = Infinity;
+    let maxX = -Infinity;
+    let minZ = Infinity;
+    let maxZ = -Infinity;
+    for (const t of chasmTiles) {
+      const wp = this.gridToWorld(t.x, t.z);
+      if (wp.x < minX) minX = wp.x;
+      if (wp.x > maxX) maxX = wp.x;
+      if (wp.z < minZ) minZ = wp.z;
+      if (wp.z > maxZ) maxZ = wp.z;
+    }
+    const spanW = maxX - minX + TILE_SIZE;
+    const spanD = maxZ - minZ + TILE_SIZE;
+    const cx = (minX + maxX) * 0.5;
+    const cz = (minZ + maxZ) * 0.5;
+
+    const mistColor =
+      theme === 'crystal_canyon'
+        ? 0x67e8f9
+        : theme === 'astral_citadel'
+        ? 0xd8b4fe
+        : theme === 'cathedral'
+        ? 0xfde68a
+        : 0x94b8e8;
+
+    const mistTex = this.getChasmMistTexture();
+    const mistLayer1 = new THREE.Mesh(
+      new THREE.PlaneGeometry(spanW, spanD),
+      new THREE.MeshBasicMaterial({
+        map: mistTex,
+        color: mistColor,
+        transparent: true,
+        opacity: 0.46,
+        depthWrite: false,
+      })
+    );
+    mistLayer1.rotation.x = -Math.PI / 2;
+    mistLayer1.position.set(cx, -0.35, cz);
+    this.mapGroup.add(mistLayer1);
+
+    const mistLayer2 = new THREE.Mesh(
+      new THREE.PlaneGeometry(spanW, spanD),
+      new THREE.MeshBasicMaterial({
+        map: mistTex,
+        color: mistColor,
+        transparent: true,
+        opacity: 0.28,
+        depthWrite: false,
+      })
+    );
+    mistLayer2.rotation.x = -Math.PI / 2;
+    mistLayer2.position.set(cx, -0.95, cz);
+    this.mapGroup.add(mistLayer2);
   }
 
   private addDecorSprite(
@@ -1260,44 +1387,94 @@ export class TacticalScene {
     const tex = useStage0Painted
       ? getStage0PaintedTileTextures(tile.terrain)
       : getTerrainTileTextures(tile.terrain);
-    const h = Math.max(0.25, (tile.height + 1) * HEIGHT_STEP);
+    const DIORAMA_BASE_Y = -1.65;
     const topY = tile.terrain === 'chasm' ? 0.05 : tile.height * HEIGHT_STEP;
 
     if (tile.terrain === 'chasm') {
+      // Deep gorge floor recessed well below the bridge and cliffs
       const voidPlane = new THREE.Mesh(
-        new THREE.BoxGeometry(TILE_SIZE * 0.96, 0.1, TILE_SIZE * 0.96),
-        new THREE.MeshStandardMaterial({ map: tex.top, roughness: 0.95 })
+        new THREE.BoxGeometry(TILE_SIZE * 0.98, 0.2, TILE_SIZE * 0.98),
+        new THREE.MeshStandardMaterial({
+          map: tex.top,
+          color: 0x1b2438,
+          roughness: 0.96,
+        })
       );
-      voidPlane.position.set(wx, -0.2, wz);
+      voidPlane.position.set(wx, DIORAMA_BASE_Y - 0.1, wz);
       voidPlane.userData = { tileX: tile.x, tileZ: tile.z };
       this.mapGroup.add(voidPlane);
       this.tileMeshes.push(voidPlane);
       return 0.05;
     }
 
-    const blockHeight = tile.terrain === 'wall' ? h + 1.2 : h;
+    const wallExtra = tile.terrain === 'wall' ? 1.2 : 0;
+    const blockTopY = topY + wallExtra;
+    const blockHeight = Math.max(0.6, blockTopY - DIORAMA_BASE_Y);
     const isWater = tile.terrain === 'water';
     const isCrystal = tile.terrain === 'crystal';
 
+    // Deterministic per-tile subtle tonal variation so grass/stone don't look stamped
+    const tileHash = Math.abs((tile.x * 73856093) ^ (tile.z * 19349663));
+    const toneMul =
+      tile.terrain === 'grass' || tile.terrain === 'stone'
+        ? 0.92 + ((tileHash % 15) / 100)
+        : 1.0;
+    const topTint = new THREE.Color(toneMul, toneMul * (tile.terrain === 'grass' ? 1.01 : 1.0), toneMul);
+
     const sideMat = new THREE.MeshStandardMaterial({
       map: tex.side,
-      color: useStage0Painted ? 0xb4bac8 : 0xffffff,
-      roughness: 0.85,
+      color: useStage0Painted ? 0xc2c8d6 : 0xffffff,
+      vertexColors: true,
+      roughness: 0.88,
     });
     const topMat = new THREE.MeshStandardMaterial({
       map: tex.top,
+      color: topTint,
       emissive: isCrystal ? 0x0ea5e9 : 0x000000,
       emissiveIntensity: isCrystal ? 0.25 : 0,
       transparent: isWater,
       opacity: isWater ? 0.86 : 1,
-      roughness: isWater ? 0.25 : 0.75,
+      roughness: isWater ? 0.22 : 0.78,
     });
 
-    const box = new THREE.Mesh(
-      new THREE.BoxGeometry(TILE_SIZE * 0.96, blockHeight, TILE_SIZE * 0.96),
-      [sideMat, sideMat, topMat, sideMat, sideMat, sideMat]
-    );
-    const centerY = topY - blockHeight / 2 + (tile.terrain === 'wall' ? 1.2 : 0);
+    const boxGeo = new THREE.BoxGeometry(TILE_SIZE * 0.985, blockHeight, TILE_SIZE * 0.985);
+    // Vertical cliff ambient occlusion via vertex colors (bright at top, darkened toward diorama base)
+    const posAttr = boxGeo.getAttribute('position') as THREE.BufferAttribute;
+    const colors = new Float32Array(posAttr.count * 3);
+    for (let i = 0; i < posAttr.count; i++) {
+      const isTop = posAttr.getY(i) > 0;
+      const shadeR = isTop ? 1.0 : 0.34;
+      const shadeG = isTop ? 1.0 : 0.38;
+      const shadeB = isTop ? 1.0 : 0.48;
+      colors[i * 3] = shadeR;
+      colors[i * 3 + 1] = shadeG;
+      colors[i * 3 + 2] = shadeB;
+    }
+    boxGeo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+
+    // Rotate top-face UVs in 90-deg steps on grass/stone to break tiling repetition
+    if (tile.terrain === 'grass' || tile.terrain === 'stone') {
+      const rotSteps = (tile.x * 7 + tile.z * 13) & 3;
+      if (rotSteps > 0) {
+        const uvAttr = boxGeo.getAttribute('uv') as THREE.BufferAttribute;
+        // BoxGeometry face order: +x (0..3), -x (4..7), +y TOP (8..11), -y (12..15), +z (16..19), -z (20..23)
+        for (let i = 8; i < 12; i++) {
+          let u = uvAttr.getX(i) - 0.5;
+          let v = uvAttr.getY(i) - 0.5;
+          for (let r = 0; r < rotSteps; r++) {
+            const nu = -v;
+            const nv = u;
+            u = nu;
+            v = nv;
+          }
+          uvAttr.setXY(i, u + 0.5, v + 0.5);
+        }
+        uvAttr.needsUpdate = true;
+      }
+    }
+
+    const box = new THREE.Mesh(boxGeo, [sideMat, sideMat, topMat, sideMat, sideMat, sideMat]);
+    const centerY = DIORAMA_BASE_Y + blockHeight / 2;
     box.position.set(wx, centerY, wz);
     box.receiveShadow = true;
     box.castShadow = true;
@@ -1305,13 +1482,13 @@ export class TacticalScene {
     this.mapGroup.add(box);
     this.tileMeshes.push(box);
 
-    // Subtle tile border frame for crisp grid readability
-    const edges = new THREE.EdgesGeometry(new THREE.BoxGeometry(TILE_SIZE * 0.96, 0.02, TILE_SIZE * 0.96));
+    // Subtle tile border frame for crisp yet painterly grid readability
+    const edges = new THREE.EdgesGeometry(new THREE.BoxGeometry(TILE_SIZE * 0.985, 0.015, TILE_SIZE * 0.985));
     const line = new THREE.LineSegments(
       edges,
-      new THREE.LineBasicMaterial({ color: 0x0f172a, transparent: true, opacity: 0.35 })
+      new THREE.LineBasicMaterial({ color: 0x0b1020, transparent: true, opacity: 0.16 })
     );
-    line.position.set(wx, topY + 0.01 + (tile.terrain === 'wall' ? 1.2 : 0), wz);
+    line.position.set(wx, blockTopY + 0.01, wz);
     this.mapGroup.add(line);
 
     if (isCrystal) {
@@ -1381,13 +1558,15 @@ export class TacticalScene {
 
       updateUnitWeaponMesh(rig, unit);
       updateUnitHpBar(rig, unit);
-      applyUnitStatusTint(rig, unit);
+      applyUnitStatusTint(rig, unit, this.sceneSpriteAmbient);
 
       if (!(this.hoveredFacingArrow !== null && unit.id === this.facingArrowUnitId)) {
         rig.facingGroup.rotation.y = facingToYaw(unit.facing);
       }
       rig.activeRing.visible = unit.id === activeUnitId;
-      rig.shadowDisc.visible = unit.canFly;
+      rig.shadowDisc.visible = true;
+      rig.shadowDisc.scale.setScalar(unit.canFly ? 1.12 : 0.92);
+      (rig.shadowDisc.material as THREE.MeshBasicMaterial).opacity = unit.canFly ? 0.36 : 0.48;
     }
 
     // Remove dead/absent units
@@ -1781,9 +1960,9 @@ export class TacticalScene {
         if (rig.flashTimer <= 0) {
           const stUnit = this.unitStates.get(id);
           if (stUnit) {
-            applyUnitStatusTint(rig, stUnit);
+            applyUnitStatusTint(rig, stUnit, this.sceneSpriteAmbient);
           } else {
-            rig.spriteMaterial.color.setHex(0xffffff);
+            rig.spriteMaterial.color.setHex(rig.baseTint);
             rig.spriteMaterial.opacity = 1;
           }
           rig.sprite.position.x = 0;
@@ -1792,11 +1971,14 @@ export class TacticalScene {
 
       const unit = this.unitStates.get(id);
       if (unit) {
-        // Camera-relative horizontal mirroring based on unit.facing vs currentYaw
+        // FFT-style camera-relative facing: all HD-2D artwork is painted facing screen-left,
+        // so mirror when the unit faces screen-right; swap to back-view art when facing away.
         const fx = unit.facing === 1 ? 1 : unit.facing === 3 ? -1 : 0;
         const fz = unit.facing === 2 ? 1 : unit.facing === 0 ? -1 : 0;
         const rightDot = fx * Math.cos(this.currentYaw) - fz * Math.sin(this.currentYaw);
-        setUnitFlipX(rig, rightDot < 0);
+        const towardCamDot = fx * Math.sin(this.currentYaw) + fz * Math.cos(this.currentYaw);
+        setUnitViewSide(rig, towardCamDot < 0);
+        setUnitFlipX(rig, rightDot > 0);
 
         if (rig.poseTimer > 0) {
           rig.poseTimer = Math.max(0, rig.poseTimer - dt);
@@ -1950,6 +2132,12 @@ export class TacticalScene {
       posAttr.needsUpdate = true;
     }
 
+    if (this.chasmMistTex) {
+      this.chasmMistTex.offset.x = (t * 0.028) % 1;
+      this.chasmMistTex.offset.y = Math.sin(t * 0.25) * 0.04;
+    }
+
+    this.hd2dPost.tick(t);
     this.composer.render();
   };
 

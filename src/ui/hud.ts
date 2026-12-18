@@ -31,6 +31,7 @@ import {
   getUnitSpriteDataUrl,
   getWeaponIconUrl,
 } from '../render/pixelArt';
+import { getHeroHd2dSpriteUrl } from '../render/models';
 import {
   AttackPreview,
   BattleState,
@@ -154,16 +155,7 @@ function formatStatDelta(label: string, delta: number): string {
 }
 
 function getUnitPortraitUrl(unit: UnitState): string {
-  const wType = WEAPONS[unit.weaponId]?.weaponType ?? 'sword';
-  return getUnitSpriteDataUrl(
-    unit.race,
-    unit.subRace,
-    unit.job,
-    wType,
-    unit.team,
-    'idle1',
-    unit.enemyVisual
-  );
+  return getCharacterPortraitUrl(unit.name, unit.race, unit.job);
 }
 
 function hasMasteredInJob(unit: UnitState, jobId: JobId): boolean {
@@ -291,13 +283,17 @@ export class TacticalHud {
           <div class="title-heroes">
             ${heroes
               .map(
-                (h) =>
-                  `<img class="px-sprite" src="${getUnitPortraitUrl(h)}" alt="${esc(h.name)}" title="${esc(h.name)}" />`
+                (h, idx) =>
+                  `<div class="title-hero-slot" style="--hero-delay:${idx * 0.35}s">
+                    <img class="title-hero-hd2d" src="${getHeroHd2dSpriteUrl(h)}" alt="${esc(h.name)}" title="${esc(h.name)}" />
+                    <div class="title-hero-pedestal"></div>
+                    <span class="title-hero-name">${esc(h.name)}</span>
+                  </div>`
               )
               .join('')}
           </div>
           <div>
-            <div class="title-heading">星紋斷章：艾爾多利亞戰記 <span class="badge badge-gold" style="vertical-align:middle;font-size:11px;letter-spacing:0;">v2.1</span></div>
+            <div class="title-heading">星紋斷章：艾爾多利亞戰記 <span class="badge badge-gold" style="vertical-align:middle;font-size:11px;letter-spacing:0;">v2.2</span></div>
             <div class="title-sub">FFT-STYLE 3D HD-2D TACTICAL RPG</div>
           </div>
           <div class="title-menu">
@@ -574,7 +570,7 @@ export class TacticalHud {
               return `
           <div class="party-slot ${u.id === selected.id ? 'selected' : ''}" data-prep-unit="${esc(u.id)}">
             <div class="icon-row">
-              <img class="px-portrait" src="${getUnitPortraitUrl(u)}" alt="${esc(u.name)}" />
+              <img class="unit-portrait-frame" style="width:46px;height:46px;flex-shrink:0;" src="${getUnitPortraitUrl(u)}" alt="${esc(u.name)}" />
               <div style="flex:1;min-width:0;">
                 <div style="display:flex;justify-content:space-between;align-items:center;font-weight:700;font-size:13px;gap:4px;">
                   <span>${esc(u.name)}</span>

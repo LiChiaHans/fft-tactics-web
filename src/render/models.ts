@@ -26,6 +26,8 @@ export interface UnitVisualRig {
   sprite: THREE.Sprite;
   spriteMaterial: THREE.SpriteMaterial;
   hd2dTexturePath?: string;
+  hd2dBackTexturePath?: string;
+  showingBack: boolean;
   baseScaleW: number;
   baseScaleH: number;
   baseY: number;
@@ -43,6 +45,34 @@ export interface UnitVisualRig {
   poseTimer: number;
   flashTimer: number;
   idlePhase: number;
+}
+
+/** Front sprite -> dedicated three-quarter back-view sprite (FFT-style facing readability). */
+const HD2D_BACK_SPRITES: Record<string, string> = {
+  './assets/sprites/leon_hd2d.png': './assets/sprites/leon_hd2d_back.png',
+  './assets/sprites/sylvia_hd2d.png': './assets/sprites/sylvia_hd2d_back.png',
+  './assets/sprites/balk_hd2d.png': './assets/sprites/balk_hd2d_back.png',
+  './assets/sprites/echo07_hd2d.png': './assets/sprites/echo07_hd2d_back.png',
+  './assets/sprites/enemy_imperial_knight_hd2d.png': './assets/sprites/enemy_imperial_knight_hd2d_back.png',
+  './assets/sprites/enemy_imperial_archer_hd2d.png': './assets/sprites/enemy_imperial_archer_hd2d_back.png',
+  './assets/sprites/enemy_cult_mage_hd2d.png': './assets/sprites/enemy_cult_mage_hd2d_back.png',
+  './assets/sprites/enemy_shadow_rogue_hd2d.png': './assets/sprites/enemy_shadow_rogue_hd2d_back.png',
+  './assets/sprites/enemy_crystal_golem_hd2d.png': './assets/sprites/enemy_crystal_golem_hd2d_back.png',
+};
+
+/** Back sprites that actually exist on disk (filled as assets are produced). */
+const AVAILABLE_BACK_SPRITES = new Set<string>([
+  './assets/sprites/leon_hd2d_back.png',
+  './assets/sprites/sylvia_hd2d_back.png',
+  './assets/sprites/balk_hd2d_back.png',
+  './assets/sprites/echo07_hd2d_back.png',
+  './assets/sprites/enemy_imperial_knight_hd2d_back.png',
+  './assets/sprites/enemy_imperial_archer_hd2d_back.png',
+  './assets/sprites/enemy_cult_mage_hd2d_back.png',
+]);
+
+export function getHeroHd2dSpriteUrl(unit: UnitState): string {
+  return resolveHd2dSpriteSpec(unit).path;
 }
 
 function resolveHd2dSpriteSpec(unit: UnitState): { path: string; tint: number; isBoss: boolean } {
@@ -212,6 +242,10 @@ export function buildUnitMesh(unit: UnitState): UnitVisualRig {
     sprite,
     spriteMaterial,
     hd2dTexturePath,
+    hd2dBackTexturePath: AVAILABLE_BACK_SPRITES.has(HD2D_BACK_SPRITES[hd2dTexturePath] ?? '')
+      ? HD2D_BACK_SPRITES[hd2dTexturePath]
+      : undefined,
+    showingBack: false,
     baseScaleW,
     baseScaleH,
     baseY,
@@ -245,7 +279,9 @@ export function setUnitSpritePose(
   rig.pose = pose;
   rig.poseTimer = holdSeconds;
   if (rig.hd2dTexturePath) {
-    const tex = getHd2dSpriteTexture(rig.hd2dTexturePath);
+    const path =
+      rig.showingBack && rig.hd2dBackTexturePath ? rig.hd2dBackTexturePath : rig.hd2dTexturePath;
+    const tex = getHd2dSpriteTexture(path);
     if (rig.spriteMaterial.map !== tex) {
       rig.spriteMaterial.map = tex;
       rig.spriteMaterial.needsUpdate = true;
@@ -281,6 +317,20 @@ export function setUnitAnimPose(
   setUnitSpritePose(rig, unit, resolved, holdSeconds);
 }
 
+/** Switch between front and back HD-2D artwork; returns true if a back sprite is available. */
+export function setUnitViewSide(rig: UnitVisualRig, back: boolean): boolean {
+  const useBack = back && !!rig.hd2dBackTexturePath;
+  if (rig.showingBack !== useBack) {
+    rig.showingBack = useBack;
+    const path = useBack ? rig.hd2dBackTexturePath! : rig.hd2dTexturePath;
+    if (path) {
+      rig.spriteMaterial.map = getHd2dSpriteTexture(path);
+      rig.spriteMaterial.needsUpdate = true;
+    }
+  }
+  return useBack;
+}
+
 export function setUnitFlipX(rig: UnitVisualRig, flipX: boolean): void {
   const baseW = Math.abs(rig.sprite.scale.x);
   rig.sprite.scale.x = flipX ? -baseW : baseW;
@@ -296,10 +346,19 @@ export function getStatusTint(unit: UnitState, baseTint = 0xffffff): { color: nu
   return { color: baseTint, opacity: 1 };
 }
 
-export function applyUnitStatusTint(rig: UnitVisualRig, unit: UnitState): void {
+const _tmpStatusCol = new THREE.Color();
+const _tmpAmbientCol = new THREE.Color();
+
+export function applyUnitStatusTint(
+  rig: UnitVisualRig,
+  unit: UnitState,
+  sceneAmbientHex = 0xffffff
+): void {
   if (rig.flashTimer > 0) return;
   const tint = getStatusTint(unit, rig.baseTint);
-  rig.spriteMaterial.color.setHex(tint.color);
+  _tmpStatusCol.setHex(tint.color);
+  _tmpAmbientCol.setHex(sceneAmbientHex);
+  rig.spriteMaterial.color.copy(_tmpStatusCol).multiply(_tmpAmbientCol);
   rig.spriteMaterial.opacity = tint.opacity;
 }
 

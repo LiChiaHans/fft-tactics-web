@@ -662,8 +662,7 @@ body,
 .px-sprite,
 .px-icon,
 .job-ring-node img,
-.job-tree-node img,
-.title-heroes img {
+.job-tree-node img {
   image-rendering: pixelated;
   image-rendering: crisp-edges;
 }
@@ -1028,18 +1027,77 @@ body,
 .title-heroes {
   display: flex;
   justify-content: center;
-  gap: 18px;
-  padding: 12px 22px;
-  border-radius: 2px;
-  background: linear-gradient(180deg, rgba(33, 25, 19, 0.9) 0%, rgba(18, 13, 10, 0.95) 100%);
+  align-items: flex-end;
+  gap: 14px;
+  padding: 14px 20px 10px;
+  border-radius: 3px;
+  background:
+    radial-gradient(ellipse at 50% 85%, rgba(212, 162, 76, 0.22) 0%, rgba(28, 20, 14, 0.92) 64%, rgba(14, 10, 8, 0.97) 100%);
   border: 1.5px solid var(--border-gold);
-  box-shadow: inset 0 0 16px rgba(8, 5, 3, 0.85);
+  box-shadow:
+    inset 0 0 22px rgba(8, 5, 3, 0.9),
+    0 6px 20px rgba(0, 0, 0, 0.55);
+  width: 100%;
+  box-sizing: border-box;
 }
 
-.title-heroes img {
-  width: 48px;
-  height: 60px;
-  filter: drop-shadow(0 4px 6px rgba(8, 5, 3, 0.85));
+.title-hero-slot {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  flex: 1;
+  min-width: 0;
+}
+
+.title-hero-hd2d {
+  width: 82px;
+  height: 102px;
+  object-fit: contain;
+  image-rendering: auto;
+  filter: drop-shadow(0 8px 10px rgba(4, 3, 2, 0.9));
+  animation: heroFloat 3.2s ease-in-out infinite;
+  animation-delay: var(--hero-delay, 0s);
+  position: relative;
+  z-index: 2;
+}
+
+.title-hero-pedestal {
+  width: 68px;
+  height: 12px;
+  margin-top: -12px;
+  border-radius: 50%;
+  background: radial-gradient(ellipse at center, rgba(245, 196, 102, 0.48) 0%, rgba(120, 86, 40, 0.3) 55%, rgba(0, 0, 0, 0) 75%);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.8);
+  z-index: 1;
+}
+
+.title-hero-name {
+  font-size: 11px;
+  color: #e7d8bc;
+  letter-spacing: 0.6px;
+  text-shadow: 0 1px 3px #000;
+  white-space: nowrap;
+}
+
+@keyframes heroFloat {
+  0%, 100% { transform: translateY(0px) scale(1); }
+  50% { transform: translateY(-4px) scale(1.02); }
+}
+
+@media (max-width: 520px) {
+  .title-heroes {
+    gap: 6px;
+    padding: 10px 10px 8px;
+  }
+  .title-hero-hd2d {
+    width: 64px;
+    height: 80px;
+  }
+  .title-hero-pedestal {
+    width: 50px;
+  }
 }
 
 .title-heading {
