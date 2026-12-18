@@ -42,6 +42,7 @@ import { getReachableTiles, getTargetableTiles, getTile, getUnitAt } from './cor
 import { ITEMS, SKILLS, STAGES, WEAPONS, WORLD_MAP_NODES } from './data/gameData';
 import { TacticalScene, VfxKind } from './render/scene';
 import { AvailableSkillEntry, HudMode, TacticalHud } from './ui/hud';
+import { isUltimateSkill, playUltimateCutIn } from './ui/ultimateCutIn';
 import type { BattleState, DialogueLine, Facing, GameEvent, JobId, ShopEntry, SkillDef, TileData, UnitState } from './types/game';
 
 const appEl = document.getElementById('app')!;
@@ -146,13 +147,19 @@ async function runSkillSequence(
   const skill = SKILLS[skillId];
   if (!skill) return;
   const { kind, color } = getSkillVfx(skill);
+  const isUlt = isUltimateSkill(skill);
 
   scene.playCastAnimation(caster.id, color);
-  sfx.playCast();
-  await sleep(280);
+  if (isUlt) {
+    sfx.playUltimateCutIn();
+    await playUltimateCutIn(caster, skill, color, battleSpeed);
+  } else {
+    sfx.playCast();
+    await sleep(260);
+  }
 
   scene.playAttackLunge(caster.id, targetX, targetZ);
-  scene.playAttackVfx(kind, caster.x, caster.z, targetX, targetZ, color);
+  scene.playAttackVfx(kind, caster.x, caster.z, targetX, targetZ, color, isUlt);
   if (skill.damageType === 'heal' || skill.damageType === 'repair' || skill.damageType === 'buff') {
     sfx.playHeal();
   } else if (skill.damageType === 'magical') {
@@ -160,7 +167,7 @@ async function runSkillSequence(
   } else {
     sfx.playAttack(WEAPONS[caster.weaponId]?.weaponType);
   }
-  await sleep(240);
+  await sleep(isUlt ? 320 : 240);
 
   const evs = executeSkill(state, caster.id, skillId, targetX, targetZ);
   playEvents(evs);

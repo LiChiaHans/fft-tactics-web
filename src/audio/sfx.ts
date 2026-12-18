@@ -138,23 +138,36 @@ export class SfxPlayer {
   }
 
   public playHit(heavy = false): void {
-    // Punchy low impact thud + crunch
-    this.playTone(heavy ? 180 : 140, 42, heavy ? 0.2 : 0.14, 'square', heavy ? 0.18 : 0.14);
-    this.playNoiseBurst(heavy ? 0.14 : 0.08, heavy ? 0.12 : 0.07);
+    // Layered visceral JRPG impact: sub-bass thump + mid punch + crisp crunch
+    this.playTone(heavy ? 115 : 95, 28, heavy ? 0.24 : 0.16, 'sine', heavy ? 0.24 : 0.18);
+    this.playTone(heavy ? 240 : 175, 48, heavy ? 0.18 : 0.12, 'sawtooth', heavy ? 0.16 : 0.12);
+    this.playNoiseBurst(heavy ? 0.16 : 0.09, heavy ? 0.16 : 0.1);
     if (heavy) {
       this.playCrit();
     }
   }
 
   public playCrit(): void {
-    this.playTone(880, 1320, 0.14, 'triangle', 0.11, 0.02);
+    // Metallic blade-ring + high crystalline chime
+    this.playTone(980, 1480, 0.18, 'triangle', 0.13, 0.015);
+    this.playTone(1320, 1980, 0.22, 'sine', 0.09, 0.04);
+  }
+
+  public playUltimateCutIn(): void {
+    // Dramatic full-screen JRPG ultimate cut-in: resonant gong + rising arcane sweep + sub drop
+    this.playTone(110, 42, 0.55, 'sawtooth', 0.20, 0);
+    this.playTone(220, 660, 0.36, 'triangle', 0.14, 0.03);
+    this.playTone(440, 1320, 0.42, 'sine', 0.12, 0.08);
+    this.playNoiseBurst(0.24, 0.14, 0.02);
+    this.playTone(880, 1760, 0.30, 'triangle', 0.11, 0.22);
   }
 
   public playMagic(): void {
-    // Layered magic burst
-    this.playTone(392, 196, 0.26, 'sawtooth', 0.1);
-    this.playTone(523, 1046, 0.24, 'sine', 0.12, 0.03);
-    this.playNoiseBurst(0.18, 0.09, 0.04);
+    // Layered arcane burst + resonant shimmer
+    this.playTone(220, 72, 0.34, 'sawtooth', 0.15);
+    this.playTone(523, 1046, 0.28, 'sine', 0.14, 0.02);
+    this.playTone(784, 1568, 0.26, 'triangle', 0.10, 0.06);
+    this.playNoiseBurst(0.24, 0.13, 0.03);
   }
 
   public playHeal(): void {

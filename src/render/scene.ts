@@ -200,6 +200,8 @@ export class TacticalScene {
   private vfxList: VfxAnim[] = [];
   private shakeTimer = 0;
   private shakeIntensity = 0;
+  private hitStopTimer = 0;
+  private magicCircleTex: THREE.CanvasTexture | null = null;
 
   private raycaster = new THREE.Raycaster();
   private pointer = new THREE.Vector2();
@@ -1917,12 +1919,111 @@ export class TacticalScene {
     this.lunges.push({ unitId, dx, dz, age: 0, duration: 0.24 });
   }
 
+  private getMagicCircleTexture(): THREE.CanvasTexture {
+    if (this.magicCircleTex) return this.magicCircleTex;
+    const canvas = document.createElement('canvas');
+    canvas.width = 256;
+    canvas.height = 256;
+    const ctx = canvas.getContext('2d')!;
+    const cx = 128;
+    const cy = 128;
+    ctx.clearRect(0, 0, 256, 256);
+
+    // Soft radial aura
+    const rg = ctx.createRadialGradient(cx, cy, 12, cx, cy, 122);
+    rg.addColorStop(0, 'rgba(255,255,255,0.45)');
+    rg.addColorStop(0.55, 'rgba(255,255,255,0.16)');
+    rg.addColorStop(1, 'rgba(255,255,255,0)');
+    ctx.fillStyle = rg;
+    ctx.beginPath();
+    ctx.arc(cx, cy, 122, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.strokeStyle = 'rgba(255,255,255,0.95)';
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.arc(cx, cy, 114, 0, Math.PI * 2);
+    ctx.stroke();
+
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(cx, cy, 98, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(cx, cy, 52, 0, Math.PI * 2);
+    ctx.stroke();
+
+    // 6-pointed arcane star (two overlapping triangles)
+    for (let t = 0; t < 2; t++) {
+      ctx.beginPath();
+      for (let i = 0; i <= 3; i++) {
+        const a = (i * Math.PI * 2) / 3 + t * Math.PI / 3;
+        const px = cx + Math.cos(a) * 96;
+        const py = cy + Math.sin(a) * 96;
+        if (i === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      }
+      ctx.stroke();
+    }
+
+    // Runic tick marks around the perimeter
+    for (let i = 0; i < 24; i++) {
+      const a = (i / 24) * Math.PI * 2;
+      ctx.beginPath();
+      ctx.moveTo(cx + Math.cos(a) * 100, cy + Math.sin(a) * 100);
+      ctx.lineTo(cx + Math.cos(a) * 112, cy + Math.sin(a) * 112);
+      ctx.stroke();
+    }
+
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    this.magicCircleTex = tex;
+    return tex;
+  }
+
+  private spawnSparkSpray(
+    wx: number,
+    wy: number,
+    wz: number,
+    colorHex: number,
+    count = 24,
+    speedScale = 1.0,
+    duration = 0.55
+  ): void {
+    const positions = new Float32Array(count * 3);
+    const velocities = new Float32Array(count * 3);
+    for (let i = 0; i < count; i++) {
+      positions[i * 3] = wx;
+      positions[i * 3 + 1] = wy;
+      positions[i * 3 + 2] = wz;
+      const angle = Math.random() * Math.PI * 2;
+      const spd = (1.6 + Math.random() * 2.8) * speedScale;
+      velocities[i * 3] = Math.cos(angle) * spd;
+      velocities[i * 3 + 1] = (1.4 + Math.random() * 3.0) * speedScale;
+      velocities[i * 3 + 2] = Math.sin(angle) * spd;
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+    const mat = new THREE.PointsMaterial({
+      map: getSoftGlowParticleTexture(),
+      color: colorHex,
+      size: 0.34 * Math.min(1.4, speedScale),
+      transparent: true,
+      opacity: 1,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+    });
+    const points = new THREE.Points(geo, mat);
+    this.fxGroup.add(points);
+    this.bursts.push({ points, velocities, age: 0, duration });
+  }
+
   public playCastAnimation(unitId: string, colorHex: number): void {
     const rig = this.unitRigs.get(unitId);
     const unit = this.unitStates.get(unitId);
     const coord = this.unitCoords.get(unitId);
     if (rig && unit) {
-      setUnitSpritePose(rig, unit, 'cast', 0.36);
+      setUnitSpritePose(rig, unit, 'cast', 0.44);
     }
     if (!coord) return;
 
@@ -1932,43 +2033,53 @@ export class TacticalScene {
     const group = new THREE.Group();
     group.position.set(wp.x, topY + 0.06, wp.z);
 
-    const outerRing = new THREE.Mesh(
-      new THREE.RingGeometry(0.55, 0.72, 24),
+    const sigil = new THREE.Mesh(
+      new THREE.PlaneGeometry(2.15, 2.15),
+      new THREE.MeshBasicMaterial({
+        map: this.getMagicCircleTexture(),
+        color: colorHex,
+        side: THREE.DoubleSide,
+        transparent: true,
+        opacity: 0.95,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+      })
+    );
+    sigil.rotation.x = -Math.PI / 2;
+
+    const pillar = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.65, 0.78, 2.4, 16, 1, true),
       new THREE.MeshBasicMaterial({
         color: colorHex,
         side: THREE.DoubleSide,
         transparent: true,
-        opacity: 0.9,
+        opacity: 0.38,
         depthWrite: false,
+        blending: THREE.AdditiveBlending,
       })
     );
-    outerRing.rotation.x = -Math.PI / 2;
+    pillar.position.y = 1.2;
 
-    const innerRing = new THREE.Mesh(
-      new THREE.RingGeometry(0.28, 0.38, 6),
-      new THREE.MeshBasicMaterial({
-        color: 0xffffff,
-        side: THREE.DoubleSide,
-        transparent: true,
-        opacity: 0.85,
-        depthWrite: false,
-      })
-    );
-    innerRing.rotation.x = -Math.PI / 2;
+    const light = new THREE.PointLight(colorHex, 2.8, 7.0, 1.5);
+    light.position.y = 1.1;
 
-    group.add(outerRing, innerRing);
+    group.add(sigil, pillar, light);
     this.fxGroup.add(group);
+    this.spawnSparkSpray(wp.x, topY + 0.25, wp.z, colorHex, 16, 0.75, 0.48);
 
     this.vfxList.push({
       obj: group,
       age: 0,
-      duration: 0.36,
+      duration: 0.48,
       onUpdate: (p) => {
-        outerRing.rotation.z = p * Math.PI * 2;
-        innerRing.rotation.z = -p * Math.PI * 3;
-        const s = 0.7 + Math.sin(p * Math.PI) * 0.5;
-        group.scale.set(s, 1, s);
-        (outerRing.material as THREE.MeshBasicMaterial).opacity = 1 - p * 0.6;
+        sigil.rotation.z = p * Math.PI * 2.2;
+        pillar.rotation.y = -p * Math.PI * 2.5;
+        const s = 0.65 + Math.sin(p * Math.PI) * 0.55;
+        sigil.scale.set(s, s, 1);
+        pillar.scale.set(1 - p * 0.25, 0.6 + p * 0.8, 1 - p * 0.25);
+        (sigil.material as THREE.MeshBasicMaterial).opacity = Math.max(0, 1 - p * 0.85);
+        (pillar.material as THREE.MeshBasicMaterial).opacity = Math.max(0, 0.42 * (1 - p));
+        light.intensity = 2.8 * (1 - p);
       },
     });
   }
@@ -1979,157 +2090,376 @@ export class TacticalScene {
     fromZ: number,
     toX: number,
     toZ: number,
-    colorHex: number
+    colorHex: number,
+    isUltimate = false
   ): void {
     const fromWp = this.gridToWorld(fromX, fromZ);
     const fromY = (this.tileTopY.get(`${fromX},${fromZ}`) ?? 0.5) + 0.85;
     const toWp = this.gridToWorld(toX, toZ);
-    const toY = (this.tileTopY.get(`${toX},${toZ}`) ?? 0.5) + 0.85;
+    const toGroundY = this.tileTopY.get(`${toX},${toZ}`) ?? 0.5;
+    const toY = toGroundY + 0.85;
+    const scaleBoost = isUltimate ? 1.55 : 1.0;
 
     if (kind === 'arrow') {
+      const group = new THREE.Group();
       const arrow = new THREE.Mesh(
-        new THREE.ConeGeometry(0.1, 0.65, 6),
-        new THREE.MeshBasicMaterial({ color: colorHex })
+        new THREE.ConeGeometry(0.11, 0.85, 6),
+        new THREE.MeshBasicMaterial({ color: 0xffffff })
       );
-      arrow.position.set(fromWp.x, fromY, fromWp.z);
+      const glowTrail = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.04, 0.14, 1.35, 6),
+        new THREE.MeshBasicMaterial({
+          color: colorHex,
+          transparent: true,
+          opacity: 0.82,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
+        })
+      );
+      glowTrail.position.y = -0.75;
+      group.add(arrow, glowTrail);
+      group.position.set(fromWp.x, fromY, fromWp.z);
       const dir = new THREE.Vector3(toWp.x - fromWp.x, toY - fromY, toWp.z - fromWp.z);
       if (dir.lengthSq() > 0.001) {
-        arrow.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir.clone().normalize());
+        group.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir.clone().normalize());
       }
-      this.fxGroup.add(arrow);
+      this.fxGroup.add(group);
       this.vfxList.push({
-        obj: arrow,
+        obj: group,
         age: 0,
         duration: 0.22,
         onUpdate: (p) => {
-          arrow.position.lerpVectors(
+          group.position.lerpVectors(
             new THREE.Vector3(fromWp.x, fromY, fromWp.z),
             new THREE.Vector3(toWp.x, toY, toWp.z),
             p
           );
-          arrow.position.y += Math.sin(p * Math.PI) * 0.75;
+          group.position.y += Math.sin(p * Math.PI) * 0.85;
+          if (p > 0.92) {
+            this.spawnSparkSpray(toWp.x, toY, toWp.z, colorHex, isUltimate ? 28 : 14, scaleBoost, 0.42);
+          }
         },
       });
       return;
     }
 
     if (kind === 'slash' || kind === 'heavy_slash') {
-      const arc = new THREE.Mesh(
-        new THREE.RingGeometry(0.45, kind === 'heavy_slash' ? 0.95 : 0.78, 16, 1, 0, Math.PI * 1.15),
+      const heavy = kind === 'heavy_slash' || isUltimate;
+      const group = new THREE.Group();
+      group.position.set(toWp.x, toY + 0.1, toWp.z);
+
+      const arc1 = new THREE.Mesh(
+        new THREE.RingGeometry(0.45 * scaleBoost, (heavy ? 1.15 : 0.88) * scaleBoost, 22, 1, 0, Math.PI * 1.3),
         new THREE.MeshBasicMaterial({
           color: colorHex,
           side: THREE.DoubleSide,
           transparent: true,
-          opacity: 0.95,
+          opacity: 0.98,
           depthWrite: false,
+          blending: THREE.AdditiveBlending,
         })
       );
-      arc.position.set(toWp.x, toY + 0.1, toWp.z);
-      arc.rotation.x = -Math.PI / 3;
-      this.fxGroup.add(arc);
+      arc1.rotation.x = -Math.PI / 3;
+
+      const coreArc = new THREE.Mesh(
+        new THREE.RingGeometry(0.62 * scaleBoost, (heavy ? 0.92 : 0.76) * scaleBoost, 22, 1, 0, Math.PI * 1.25),
+        new THREE.MeshBasicMaterial({
+          color: 0xffffff,
+          side: THREE.DoubleSide,
+          transparent: true,
+          opacity: 0.95,
+          depthWrite: false,
+          blending: THREE.AdditiveBlending,
+        })
+      );
+      coreArc.rotation.x = -Math.PI / 3;
+      group.add(arc1, coreArc);
+
+      let arc2: THREE.Mesh | null = null;
+      if (heavy) {
+        arc2 = new THREE.Mesh(
+          new THREE.RingGeometry(0.55 * scaleBoost, 1.22 * scaleBoost, 22, 1, 0, Math.PI * 1.25),
+          new THREE.MeshBasicMaterial({
+            color: 0xfef08a,
+            side: THREE.DoubleSide,
+            transparent: true,
+            opacity: 0.92,
+            depthWrite: false,
+            blending: THREE.AdditiveBlending,
+          })
+        );
+        arc2.rotation.x = Math.PI / 3;
+        arc2.rotation.y = Math.PI / 4;
+        group.add(arc2);
+      }
+
+      const flashLight = new THREE.PointLight(colorHex, heavy ? 4.2 : 2.5, 8.0, 1.4);
+      group.add(flashLight);
+
+      this.fxGroup.add(group);
+      this.spawnSparkSpray(toWp.x, toY, toWp.z, colorHex, heavy ? 32 : 16, heavy ? 1.35 : 0.95, 0.48);
+
       this.vfxList.push({
-        obj: arc,
+        obj: group,
         age: 0,
-        duration: 0.24,
+        duration: heavy ? 0.34 : 0.25,
         onUpdate: (p) => {
-          arc.rotation.z = -1.2 + p * 3.2;
-          const s = 0.8 + p * 0.55;
-          arc.scale.set(s, s, s);
-          (arc.material as THREE.MeshBasicMaterial).opacity = Math.max(0, 1 - p);
+          arc1.rotation.z = -1.6 + p * 3.8;
+          coreArc.rotation.z = -1.5 + p * 3.8;
+          if (arc2) arc2.rotation.z = 1.6 - p * 3.6;
+          const s = 0.78 + p * 0.75;
+          group.scale.set(s, s, s);
+          (arc1.material as THREE.MeshBasicMaterial).opacity = Math.max(0, 1 - p * 1.05);
+          (coreArc.material as THREE.MeshBasicMaterial).opacity = Math.max(0, 1 - p * 1.2);
+          if (arc2) (arc2.material as THREE.MeshBasicMaterial).opacity = Math.max(0, 1 - p);
+          flashLight.intensity = (heavy ? 4.2 : 2.5) * Math.max(0, 1 - p * 1.3);
         },
       });
       return;
     }
 
     if (kind === 'fire') {
-      const sphere = new THREE.Mesh(
-        new THREE.SphereGeometry(0.45, 10, 8),
+      const group = new THREE.Group();
+      group.position.set(toWp.x, toGroundY + 0.08, toWp.z);
+
+      const sigil = new THREE.Mesh(
+        new THREE.PlaneGeometry(2.6 * scaleBoost, 2.6 * scaleBoost),
         new THREE.MeshBasicMaterial({
+          map: this.getMagicCircleTexture(),
           color: 0xf97316,
+          side: THREE.DoubleSide,
           transparent: true,
           opacity: 0.9,
           depthWrite: false,
+          blending: THREE.AdditiveBlending,
         })
       );
-      sphere.position.set(toWp.x, toY, toWp.z);
-      this.fxGroup.add(sphere);
+      sigil.rotation.x = -Math.PI / 2;
+
+      const coreSphere = new THREE.Mesh(
+        new THREE.SphereGeometry(0.55 * scaleBoost, 14, 10),
+        new THREE.MeshBasicMaterial({
+          color: 0xfef08a,
+          transparent: true,
+          opacity: 0.95,
+          depthWrite: false,
+          blending: THREE.AdditiveBlending,
+        })
+      );
+      coreSphere.position.y = 0.75;
+
+      const firePillar = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.45 * scaleBoost, 1.15 * scaleBoost, 3.8 * scaleBoost, 16, 1, true),
+        new THREE.MeshBasicMaterial({
+          color: 0xf97316,
+          side: THREE.DoubleSide,
+          transparent: true,
+          opacity: 0.85,
+          depthWrite: false,
+          blending: THREE.AdditiveBlending,
+        })
+      );
+      firePillar.position.y = 1.9 * scaleBoost;
+
+      const shockRing = new THREE.Mesh(
+        new THREE.RingGeometry(0.4, 0.85, 28),
+        new THREE.MeshBasicMaterial({
+          color: 0xfbbf24,
+          side: THREE.DoubleSide,
+          transparent: true,
+          opacity: 0.95,
+          depthWrite: false,
+          blending: THREE.AdditiveBlending,
+        })
+      );
+      shockRing.rotation.x = -Math.PI / 2;
+      shockRing.position.y = 0.14;
+
+      const fireLight = new THREE.PointLight(0xff7a1a, 5.0 * scaleBoost, 11, 1.4);
+      fireLight.position.y = 1.5;
+
+      group.add(sigil, coreSphere, firePillar, shockRing, fireLight);
+      this.fxGroup.add(group);
+      this.spawnSparkSpray(toWp.x, toY, toWp.z, 0xfb923c, isUltimate ? 44 : 28, 1.35 * scaleBoost, 0.7);
+      this.shakeTimer = Math.max(this.shakeTimer, isUltimate ? 0.36 : 0.22);
+      this.shakeIntensity = Math.max(this.shakeIntensity, isUltimate ? 0.28 : 0.16);
+
       this.vfxList.push({
-        obj: sphere,
+        obj: group,
         age: 0,
-        duration: 0.32,
+        duration: isUltimate ? 0.56 : 0.42,
         onUpdate: (p) => {
-          const s = 0.6 + p * 2.1;
-          sphere.scale.set(s, s, s);
-          (sphere.material as THREE.MeshBasicMaterial).opacity = Math.max(0, 1 - p);
+          sigil.rotation.z = p * Math.PI * 2.5;
+          firePillar.rotation.y = -p * Math.PI * 4;
+          const exp = 0.6 + p * 2.4;
+          coreSphere.scale.setScalar(exp);
+          shockRing.scale.setScalar(0.7 + p * 3.4 * scaleBoost);
+          firePillar.scale.set(1 + p * 0.65, 0.5 + p * 0.95, 1 + p * 0.65);
+          (sigil.material as THREE.MeshBasicMaterial).opacity = Math.max(0, 0.95 * (1 - p));
+          (coreSphere.material as THREE.MeshBasicMaterial).opacity = Math.max(0, 1 - p * 1.15);
+          (firePillar.material as THREE.MeshBasicMaterial).opacity = Math.max(0, 0.9 * (1 - p));
+          (shockRing.material as THREE.MeshBasicMaterial).opacity = Math.max(0, 1 - p);
+          fireLight.intensity = 5.0 * scaleBoost * Math.max(0, 1 - p);
         },
       });
       return;
     }
 
     if (kind === 'heal' || kind === 'buff') {
-      const pillar = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.45, 0.55, 2.4, 16, 1, true),
+      const col = kind === 'heal' ? 0x4ade80 : 0x38bdf8;
+      const group = new THREE.Group();
+      group.position.set(toWp.x, toGroundY + 0.08, toWp.z);
+
+      const sigil = new THREE.Mesh(
+        new THREE.PlaneGeometry(2.1, 2.1),
         new THREE.MeshBasicMaterial({
-          color: kind === 'heal' ? 0x4ade80 : 0x38bdf8,
+          map: this.getMagicCircleTexture(),
+          color: col,
           side: THREE.DoubleSide,
           transparent: true,
-          opacity: 0.75,
+          opacity: 0.92,
           depthWrite: false,
+          blending: THREE.AdditiveBlending,
         })
       );
-      pillar.position.set(toWp.x, toY + 0.4, toWp.z);
-      this.fxGroup.add(pillar);
+      sigil.rotation.x = -Math.PI / 2;
+
+      const pillar = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.5, 0.65, 3.0, 18, 1, true),
+        new THREE.MeshBasicMaterial({
+          color: col,
+          side: THREE.DoubleSide,
+          transparent: true,
+          opacity: 0.72,
+          depthWrite: false,
+          blending: THREE.AdditiveBlending,
+        })
+      );
+      pillar.position.y = 1.5;
+
+      const halo = new THREE.Mesh(
+        new THREE.RingGeometry(0.55, 0.78, 24),
+        new THREE.MeshBasicMaterial({
+          color: 0xfef08a,
+          side: THREE.DoubleSide,
+          transparent: true,
+          opacity: 0.9,
+          depthWrite: false,
+          blending: THREE.AdditiveBlending,
+        })
+      );
+      halo.rotation.x = -Math.PI / 2;
+
+      const healLight = new THREE.PointLight(col, 3.0, 8, 1.5);
+      healLight.position.y = 1.4;
+
+      group.add(sigil, pillar, halo, healLight);
+      this.fxGroup.add(group);
+      this.spawnSparkSpray(toWp.x, toGroundY + 0.3, toWp.z, col, 22, 0.9, 0.65);
+
       this.vfxList.push({
-        obj: pillar,
+        obj: group,
         age: 0,
-        duration: 0.38,
+        duration: 0.48,
         onUpdate: (p) => {
-          pillar.rotation.y = p * Math.PI * 2;
-          pillar.scale.set(1 - p * 0.35, 0.7 + p * 0.6, 1 - p * 0.35);
-          (pillar.material as THREE.MeshBasicMaterial).opacity = Math.max(0, 0.8 * (1 - p));
+          sigil.rotation.z = p * Math.PI * 2;
+          pillar.rotation.y = p * Math.PI * 2.5;
+          halo.position.y = p * 2.4;
+          halo.scale.setScalar(0.8 + Math.sin(p * Math.PI) * 0.5);
+          pillar.scale.set(1 - p * 0.3, 0.7 + p * 0.6, 1 - p * 0.3);
+          (sigil.material as THREE.MeshBasicMaterial).opacity = Math.max(0, 0.95 * (1 - p));
+          (pillar.material as THREE.MeshBasicMaterial).opacity = Math.max(0, 0.75 * (1 - p));
+          (halo.material as THREE.MeshBasicMaterial).opacity = Math.max(0, 1 - p);
+          healLight.intensity = 3.0 * (1 - p);
         },
       });
       return;
     }
 
-    // magic or summon
+    // magic or summon (sky-beam + arcane sigil + rising shock rings + starlight burst)
     const group = new THREE.Group();
-    group.position.set(toWp.x, toY - 0.6, toWp.z);
-    const beamRadius = kind === 'summon' ? 1.15 : 0.6;
-    const beam = new THREE.Mesh(
-      new THREE.CylinderGeometry(beamRadius * 0.5, beamRadius, 4.5, 16, 1, true),
+    group.position.set(toWp.x, toGroundY + 0.08, toWp.z);
+    const beamRadius = (kind === 'summon' ? 1.25 : 0.72) * scaleBoost;
+
+    const sigil = new THREE.Mesh(
+      new THREE.PlaneGeometry(beamRadius * 3.6, beamRadius * 3.6),
+      new THREE.MeshBasicMaterial({
+        map: this.getMagicCircleTexture(),
+        color: colorHex,
+        side: THREE.DoubleSide,
+        transparent: true,
+        opacity: 0.96,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+      })
+    );
+    sigil.rotation.x = -Math.PI / 2;
+
+    const outerBeam = new THREE.Mesh(
+      new THREE.CylinderGeometry(beamRadius * 0.55, beamRadius * 1.15, 7.5, 20, 1, true),
       new THREE.MeshBasicMaterial({
         color: colorHex,
         side: THREE.DoubleSide,
         transparent: true,
-        opacity: 0.8,
+        opacity: 0.78,
         depthWrite: false,
+        blending: THREE.AdditiveBlending,
       })
     );
-    beam.position.y = 2.0;
-    const ring = new THREE.Mesh(
-      new THREE.RingGeometry(beamRadius * 0.7, beamRadius * 1.15, 24),
+    outerBeam.position.y = 3.75;
+
+    const innerBeam = new THREE.Mesh(
+      new THREE.CylinderGeometry(beamRadius * 0.22, beamRadius * 0.45, 7.5, 14, 1, true),
+      new THREE.MeshBasicMaterial({
+        color: 0xffffff,
+        side: THREE.DoubleSide,
+        transparent: true,
+        opacity: 0.92,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+      })
+    );
+    innerBeam.position.y = 3.75;
+
+    const ring1 = new THREE.Mesh(
+      new THREE.RingGeometry(beamRadius * 0.85, beamRadius * 1.35, 28),
       new THREE.MeshBasicMaterial({
         color: 0xfef08a,
         side: THREE.DoubleSide,
         transparent: true,
-        opacity: 0.9,
+        opacity: 0.95,
         depthWrite: false,
+        blending: THREE.AdditiveBlending,
       })
     );
-    ring.rotation.x = -Math.PI / 2;
-    group.add(beam, ring);
+    ring1.rotation.x = -Math.PI / 2;
+
+    const magicLight = new THREE.PointLight(colorHex, 5.2 * scaleBoost, 12, 1.35);
+    magicLight.position.y = 2.0;
+
+    group.add(sigil, outerBeam, innerBeam, ring1, magicLight);
     this.fxGroup.add(group);
+    this.spawnSparkSpray(toWp.x, toY, toWp.z, colorHex, isUltimate || kind === 'summon' ? 46 : 26, 1.3 * scaleBoost, 0.72);
+    this.shakeTimer = Math.max(this.shakeTimer, isUltimate || kind === 'summon' ? 0.42 : 0.20);
+    this.shakeIntensity = Math.max(this.shakeIntensity, isUltimate || kind === 'summon' ? 0.32 : 0.15);
+
     this.vfxList.push({
       obj: group,
       age: 0,
-      duration: kind === 'summon' ? 0.45 : 0.32,
+      duration: kind === 'summon' || isUltimate ? 0.62 : 0.42,
       onUpdate: (p) => {
-        ring.rotation.z = p * Math.PI * 3;
-        const s = 0.7 + p * 0.65;
-        group.scale.set(s, 1, s);
-        (beam.material as THREE.MeshBasicMaterial).opacity = Math.max(0, 0.85 * (1 - p));
-        (ring.material as THREE.MeshBasicMaterial).opacity = Math.max(0, 1 - p);
+        sigil.rotation.z = p * Math.PI * 3.2;
+        outerBeam.rotation.y = -p * Math.PI * 4.0;
+        ring1.position.y = p * 3.8;
+        ring1.scale.setScalar(0.8 + p * 2.2);
+        const s = 0.72 + p * 0.65;
+        outerBeam.scale.set(s, 1, s);
+        innerBeam.scale.set(Math.max(0.1, 1 - p * 0.7), 1, Math.max(0.1, 1 - p * 0.7));
+        (sigil.material as THREE.MeshBasicMaterial).opacity = Math.max(0, 1 - p * 0.9);
+        (outerBeam.material as THREE.MeshBasicMaterial).opacity = Math.max(0, 0.85 * (1 - p));
+        (innerBeam.material as THREE.MeshBasicMaterial).opacity = Math.max(0, 0.95 * (1 - p * 1.2));
+        (ring1.material as THREE.MeshBasicMaterial).opacity = Math.max(0, 1 - p);
+        magicLight.intensity = 5.2 * scaleBoost * Math.max(0, 1 - p);
       },
     });
   }
@@ -2139,68 +2469,108 @@ export class TacticalScene {
     const unit = this.unitStates.get(unitId);
     const coord = this.unitCoords.get(unitId);
     if (rig && unit) {
-      setUnitSpritePose(rig, unit, 'hurt', 0.28);
-      triggerUnitHitFlash(rig, 0.24);
+      setUnitSpritePose(rig, unit, 'hurt', heavy ? 0.36 : 0.28);
+      triggerUnitHitFlash(rig, heavy ? 0.30 : 0.24);
     }
-    this.shakeTimer = heavy ? 0.24 : 0.14;
-    this.shakeIntensity = heavy ? 0.22 : 0.11;
+    // Visceral JRPG hit-stop freeze + directional camera shake
+    this.hitStopTimer = Math.max(this.hitStopTimer, heavy ? 0.085 : 0.042);
+    this.shakeTimer = Math.max(this.shakeTimer, heavy ? 0.30 : 0.16);
+    this.shakeIntensity = Math.max(this.shakeIntensity, heavy ? 0.28 : 0.14);
 
     if (coord) {
       const wp = this.gridToWorld(coord.x, coord.z);
-      const topY = (this.tileTopY.get(`${coord.x},${coord.z}`) ?? 0.5) + 0.8;
-      const spark = new THREE.Mesh(
-        new THREE.OctahedronGeometry(heavy ? 0.45 : 0.3, 0),
+      const groundY = this.tileTopY.get(`${coord.x},${coord.z}`) ?? 0.5;
+      const topY = groundY + 0.9;
+
+      const group = new THREE.Group();
+      group.position.set(wp.x, topY, wp.z);
+
+      // Cross-star impact flash (classic JRPG white-gold hit-spark)
+      const starMat = new THREE.MeshBasicMaterial({
+        color: heavy ? 0xfef08a : 0xffffff,
+        transparent: true,
+        opacity: 1,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+        side: THREE.DoubleSide,
+      });
+      const blade1 = new THREE.Mesh(new THREE.PlaneGeometry(heavy ? 1.85 : 1.25, heavy ? 0.26 : 0.18), starMat);
+      blade1.rotation.z = Math.PI / 4;
+      const blade2 = new THREE.Mesh(new THREE.PlaneGeometry(heavy ? 1.85 : 1.25, heavy ? 0.26 : 0.18), starMat);
+      blade2.rotation.z = -Math.PI / 4;
+
+      // Ground impact shockwave ring
+      const shock = new THREE.Mesh(
+        new THREE.RingGeometry(0.28, heavy ? 0.62 : 0.45, 24),
         new THREE.MeshBasicMaterial({
-          color: heavy ? 0xfef08a : 0xffffff,
+          color: heavy ? 0xf59e0b : 0xfef08a,
+          side: THREE.DoubleSide,
           transparent: true,
-          opacity: 0.95,
+          opacity: 0.92,
           depthWrite: false,
+          blending: THREE.AdditiveBlending,
         })
       );
-      spark.position.set(wp.x, topY, wp.z);
-      this.fxGroup.add(spark);
+      shock.rotation.x = -Math.PI / 2;
+      shock.position.y = groundY - topY + 0.08;
+
+      const hitLight = new THREE.PointLight(heavy ? 0xfbbf24 : 0xffffff, heavy ? 4.5 : 2.8, 7.5, 1.5);
+      group.add(blade1, blade2, shock, hitLight);
+      this.fxGroup.add(group);
+      this.spawnSparkSpray(wp.x, topY, wp.z, heavy ? 0xfbbf24 : 0xfffbeb, heavy ? 28 : 14, heavy ? 1.3 : 0.9, 0.44);
+
       this.vfxList.push({
-        obj: spark,
+        obj: group,
         age: 0,
-        duration: 0.18,
+        duration: heavy ? 0.28 : 0.20,
         onUpdate: (p) => {
-          const s = 0.6 + p * 1.4;
-          spark.scale.set(s, s, s);
-          spark.rotation.y += 0.25;
-          (spark.material as THREE.MeshBasicMaterial).opacity = Math.max(0, 1 - p);
+          blade1.lookAt(this.camera.position);
+          blade2.lookAt(this.camera.position);
+          blade1.rotation.z += Math.PI / 4;
+          blade2.rotation.z -= Math.PI / 4;
+          const s = 0.7 + p * 1.45;
+          blade1.scale.set(s, Math.max(0.1, 1 - p * 0.7), 1);
+          blade2.scale.set(s, Math.max(0.1, 1 - p * 0.7), 1);
+          shock.scale.setScalar(0.6 + p * (heavy ? 2.6 : 1.8));
+          starMat.opacity = Math.max(0, 1 - p * 1.15);
+          (shock.material as THREE.MeshBasicMaterial).opacity = Math.max(0, 0.95 * (1 - p));
+          hitLight.intensity = (heavy ? 4.5 : 2.8) * Math.max(0, 1 - p * 1.4);
         },
       });
     }
   }
 
   public spawnFloatingText(gx: number, gz: number, text: string, color = '#ffffff'): void {
+    const isHeavyText = text.includes('背刺') || text.includes('暴擊') || text.includes('奧義') || text.includes('精通');
     const canvas = document.createElement('canvas');
-    canvas.width = 256;
-    canvas.height = 64;
+    canvas.width = 320;
+    canvas.height = 80;
     const ctx = canvas.getContext('2d')!;
-    ctx.font = 'bold 30px "Microsoft JhengHei", sans-serif';
+    ctx.font = `900 ${isHeavyText ? 36 : 32}px "Noto Serif TC", "Georgia", "Microsoft JhengHei", serif`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.lineWidth = 5;
-    ctx.strokeStyle = 'rgba(15, 23, 42, 0.95)';
-    ctx.strokeText(text, 128, 32);
+    ctx.lineJoin = 'round';
+    ctx.lineWidth = 7;
+    ctx.strokeStyle = 'rgba(12, 8, 14, 0.96)';
+    ctx.strokeText(text, 160, 40);
     ctx.fillStyle = color;
-    ctx.fillText(text, 128, 32);
+    ctx.fillText(text, 160, 40);
 
     const tex = new THREE.CanvasTexture(canvas);
+    tex.colorSpace = THREE.SRGBColorSpace;
     const mat = new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false });
     const sprite = new THREE.Sprite(mat);
     const wp = this.gridToWorld(gx, gz);
     const topY = this.tileTopY.get(`${gx},${gz}`) ?? 0.5;
     const sameTileCount = this.floatingTexts.filter((ft) => ft.gx === gx && ft.gz === gz).length;
-    const delay = sameTileCount * 0.38;
-    const startY = topY + 2.0 + sameTileCount * 0.32;
+    const delay = sameTileCount * 0.36;
+    const startY = topY + 2.05 + sameTileCount * 0.34;
     sprite.position.set(wp.x, startY, wp.z);
-    sprite.scale.set(2.2, 0.55, 1);
+    sprite.scale.set(isHeavyText ? 2.75 : 2.35, isHeavyText ? 0.68 : 0.58, 1);
     sprite.visible = delay === 0;
 
     this.fxGroup.add(sprite);
-    this.floatingTexts.push({ sprite, gx, gz, startY, age: -delay, duration: 1.15 });
+    this.floatingTexts.push({ sprite, gx, gz, startY, age: -delay, duration: 1.2 });
   }
 
   public spawnMasteryBurst(gx: number, gz: number): void {
@@ -2239,22 +2609,30 @@ export class TacticalScene {
   private animate = (): void => {
     this.rafId = requestAnimationFrame(this.animate);
     const now = performance.now();
-    const dt = Math.min(0.05, (now - this.lastTime) / 1000);
+    const rawDt = Math.min(0.05, (now - this.lastTime) / 1000);
     this.lastTime = now;
     const t = now * 0.001;
 
+    // Hit-stop impact freeze: briefly slows animation dt while keeping camera shake punchy!
+    let dt = rawDt;
+    if (this.hitStopTimer > 0) {
+      this.hitStopTimer = Math.max(0, this.hitStopTimer - rawDt);
+      dt = rawDt * 0.12;
+    }
+
     // Camera 300ms easeOutCubic rotation + micro-shake
     if (this.yawAnimProgress < 1) {
-      this.yawAnimProgress = Math.min(1, this.yawAnimProgress + dt / 0.3);
+      this.yawAnimProgress = Math.min(1, this.yawAnimProgress + rawDt / 0.3);
       const eased = easeOutCubic(this.yawAnimProgress);
       this.currentYaw = this.animStartYaw + (this.animTargetYaw - this.animStartYaw) * eased;
       this.updateCameraTransform();
     } else if (this.shakeTimer > 0) {
-      this.shakeTimer = Math.max(0, this.shakeTimer - dt);
+      this.shakeTimer = Math.max(0, this.shakeTimer - rawDt);
       this.updateCameraTransform();
       if (this.shakeTimer > 0) {
-        this.camera.position.x += (Math.random() - 0.5) * this.shakeIntensity;
-        this.camera.position.y += (Math.random() - 0.5) * this.shakeIntensity;
+        const decay = Math.min(1, this.shakeTimer * 4);
+        this.camera.position.x += (Math.random() - 0.5) * this.shakeIntensity * (0.6 + decay * 0.6);
+        this.camera.position.y += (Math.random() - 0.5) * this.shakeIntensity * (0.6 + decay * 0.6);
       }
     }
 
@@ -2375,8 +2753,13 @@ export class TacticalScene {
       }
       ft.sprite.visible = true;
       const p = ft.age / ft.duration;
-      ft.sprite.position.y = ft.startY + p * 0.9;
-      (ft.sprite.material as THREE.SpriteMaterial).opacity = Math.max(0, 1 - Math.pow(p, 2));
+      // Elastic pop-in scale punch on first 18% of lifetime
+      const pop = p < 0.18 ? 0.65 + Math.sin((p / 0.18) * Math.PI * 0.75) * 0.65 : 1.0;
+      const baseScaleW = ft.sprite.userData.baseW ?? (ft.sprite.userData.baseW = ft.sprite.scale.x);
+      const baseScaleH = ft.sprite.userData.baseH ?? (ft.sprite.userData.baseH = ft.sprite.scale.y);
+      ft.sprite.scale.set(baseScaleW * pop, baseScaleH * pop, 1);
+      ft.sprite.position.y = ft.startY + easeOutCubic(p) * 0.95;
+      (ft.sprite.material as THREE.SpriteMaterial).opacity = Math.max(0, 1 - Math.pow(p, 2.2));
       if (p >= 1) {
         this.fxGroup.remove(ft.sprite);
         this.floatingTexts.splice(i, 1);

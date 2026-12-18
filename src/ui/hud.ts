@@ -279,7 +279,14 @@ export class TacticalHud {
     const hasContinue = ctx.latestSaveSlotId != null;
     return `
       <div class="title-screen">
-        <div class="panel title-card">
+        <div class="title-showcase">
+          <div class="title-crest">
+            <div class="title-eyebrow">ASTRAL CHRONICLES · TACTICAL RPG</div>
+            <div class="title-heading">星紋斷章：艾爾多利亞戰記</div>
+            <div class="title-divider">
+              <span></span><i>◆</i><em class="title-ver">VER 2.4</em><i>◆</i><span></span>
+            </div>
+          </div>
           <div class="title-heroes">
             ${heroes
               .map(
@@ -292,16 +299,12 @@ export class TacticalHud {
               )
               .join('')}
           </div>
-          <div>
-            <div class="title-heading">星紋斷章：艾爾多利亞戰記 <span class="badge badge-gold" style="vertical-align:middle;font-size:11px;letter-spacing:0;">v2.2</span></div>
-            <div class="title-sub">FFT-STYLE 3D HD-2D TACTICAL RPG</div>
-          </div>
           <div class="title-menu">
-            ${hasContinue ? `<button class="btn btn-gold" id="btn-continue-latest">▶ 繼續冒險</button>` : ''}
-            <button class="btn ${hasContinue ? 'btn-primary' : 'btn-gold'}" id="btn-new-game">⚔️ 開新遊戲</button>
-            <button class="btn btn-primary" id="btn-title-load">📂 讀取存檔</button>
-            <button class="btn" id="btn-title-compendium">📖 冒險圖鑑</button>
-            <button class="btn" id="btn-title-mute">${ctx.isMuted ? '🔇 音效：關閉' : '🔊 音效：開啟'}</button>
+            ${hasContinue ? `<button class="btn btn-gold title-blade" id="btn-continue-latest"><span class="blade-gem">◆</span> 繼續冒險</button>` : ''}
+            <button class="btn ${hasContinue ? 'btn-primary' : 'btn-gold'} title-blade" id="btn-new-game"><span class="blade-gem">◆</span> 開新遊戲</button>
+            <button class="btn btn-primary title-blade" id="btn-title-load"><span class="blade-gem">◆</span> 讀取存檔</button>
+            <button class="btn title-blade" id="btn-title-compendium"><span class="blade-gem">◆</span> 冒險圖鑑</button>
+            <button class="btn title-blade" id="btn-title-mute"><span class="blade-gem">◆</span> ${ctx.isMuted ? '音效：關閉' : '音效：開啟'}</button>
           </div>
         </div>
       </div>
@@ -325,11 +328,16 @@ export class TacticalHud {
               .slice(0, 7)
               .map(
                 (u, i) => `
-                <div class="ct-chip ${u.team} ${i === 0 ? 'active' : ''}">
-                  ${i === 0 ? '▶ ' : ''}${esc(u.name)}${
+                <div class="ct-medallion ${u.team} ${i === 0 ? 'active' : ''}" title="${esc(u.name)} (${u.stats.hp}/${u.stats.maxHp} HP)">
+                  ${i === 0 ? '<span class="ct-crown">▼</span>' : `<span class="ct-order">${i + 1}</span>`}
+                  <div class="ct-avatar-ring">
+                    <img src="${getCharacterPortraitUrl(u.name, u.race, u.job)}" alt="${esc(u.name)}" />
+                  </div>
+                  <div class="ct-med-name">${esc(u.name)}</div>
+                  ${
                     u.statuses.length > 0
                       ? `<span class="ct-status-icons">${u.statuses
-                          .slice(0, 3)
+                          .slice(0, 2)
                           .map(
                             (st) =>
                               `<img src="${getStatusIconUrl(st.id)}" title="${esc(
