@@ -72,6 +72,8 @@ export interface HudRenderContext {
   isMuted: boolean;
   battleSpeed?: 1 | 2;
   weatherKind?: 'sunny_breeze' | 'rain_storm' | 'snowfall' | 'thunderstorm';
+  weatherBonusText?: string;
+  showDangerZone?: boolean;
   midBattleDialogueLines?: DialogueLine[] | null;
   midBattleDialogueIndex?: number;
   saveSlots?: Array<SaveSlotSummary | null>;
@@ -85,6 +87,7 @@ export interface HudCallbacks {
   onZoomOut?: () => void;
   onToggleSpeed?: () => void;
   onCycleWeather?: () => void;
+  onToggleDangerZone?: () => void;
   onToggleMute: () => void;
   onNewGame?: () => void;
   onContinueLatest?: () => void;
@@ -218,6 +221,8 @@ export class TacticalHud {
   private tavernTab: 'weapon' | 'armor' | 'item' | 'recruit' = 'weapon';
   private prepDrawerOpen = false;
   private battleLogOpen = false;
+  private sysMenuOpen = false;
+  private unitStatsExpanded = false;
   private skillFilter: 'all' | 'innate' | 'subjob' | 'equip' | 'mastered' = 'all';
   private prologueTipDismissed = false;
   private lastCtx: HudRenderContext | null = null;
@@ -286,7 +291,7 @@ export class TacticalHud {
             <div class="title-eyebrow">ASTRAL CHRONICLES · TACTICAL RPG</div>
             <div class="title-heading">星紋斷章：艾爾多利亞戰記</div>
             <div class="title-divider">
-              <span></span><i>◆</i><em class="title-ver">VER 2.5</em><i>◆</i><span></span>
+              <span></span><i>◆</i><em class="title-ver">VER 2.6</em><i>◆</i><span></span>
             </div>
           </div>
           <div class="title-heroes">
@@ -357,55 +362,76 @@ export class TacticalHud {
         ? `<div class="badge badge-gold">🗺️ 艾爾多利亞大陸 — 選擇主線戰役、支線委託或銀秤酒館</div>`
         : `<div class="badge badge-gold">戰前整備階段 — 可拖曳/旋轉視角偵察地形與敵軍配置</div>`;
 
+    const weatherIconLabel =
+      ctx.weatherKind === 'snowfall'
+        ? '❄️ 飄雪'
+        : ctx.weatherKind === 'thunderstorm'
+        ? '⚡ 雷暴'
+        : ctx.weatherKind === 'rain_storm'
+        ? '🌧️ 細雨'
+        : '☀️ 晴風';
+    const weatherPill =
+      state.phase !== 'worldmap'
+        ? `<button class="btn weather-pill" id="btn-weather-toggle" title="點擊切換戰場天候">${weatherIconLabel}${
+            ctx.weatherBonusText ? ` <span class="weather-bonus">${esc(ctx.weatherBonusText)}</span>` : ''
+          }</button>`
+        : '';
+
+    const sysPopover = this.sysMenuOpen
+      ? `<div class="panel sys-menu-popover">
+          ${state.phase === 'prep' ? `<button class="btn" id="btn-open-worldmap">🗺️ 世界地圖</button>` : ''}
+          ${state.phase === 'worldmap' || state.phase === 'prep' ? `<button class="btn" id="btn-open-tavern">🍺 銀秤酒館</button>` : ''}
+          <button class="btn" id="btn-open-backpack">🎒 公用背包</button>
+          <button class="btn" id="btn-open-compendium">📖 冒險圖鑑</button>
+          <button class="btn" id="btn-open-save">💾 存檔／讀檔</button>
+          ${
+            state.phase === 'battle'
+              ? `<button class="btn ${this.battleLogOpen ? 'btn-active' : ''}" id="btn-toggle-battle-log">📜 戰鬥紀錄</button>`
+              : ''
+          }
+          <button class="btn" id="btn-mute">${isMuted ? '🔇 音效：關閉' : '🎵 音效：開啟'}</button>
+          <button class="btn" id="btn-return-title">🏠 返回標題</button>
+        </div>`
+      : '';
+
+    const mapDock =
+      state.phase === 'prep' || state.phase === 'battle'
+        ? `<div class="map-dock">
+            <button class="dock-btn" id="btn-rot-left" title="左轉 90° (Q)">↺</button>
+            <button class="dock-btn" id="btn-rot-right" title="右轉 90° (E)">↻</button>
+            <button class="dock-btn" id="btn-zoom-in" title="放大地圖">＋</button>
+            <button class="dock-btn" id="btn-zoom-out" title="縮小地圖">－</button>
+            ${
+              state.phase === 'battle'
+                ? `<button class="dock-btn ${ctx.battleSpeed === 2 ? 'dock-active' : ''}" id="btn-speed-toggle" title="戰鬥速度">${ctx.battleSpeed === 2 ? '2x' : '1x'}</button>
+                   <button class="dock-btn ${ctx.showDangerZone ? 'dock-danger' : ''}" id="btn-danger-zone" title="顯示敵軍危險範圍">⚠️</button>`
+                : ''
+            }
+          </div>`
+        : '';
+
     return `
-      <div class="panel top-bar">
+      <div class="panel top-bar top-bar-slim">
         <div class="stage-title">
-          <h1>${state.phase === 'worldmap' ? '艾爾多利亞・戰略地圖' : esc(state.map.name)}${state.phase === 'battle' ? ` · 第 ${state.turnCount} 回合` : ''}</h1>
-          <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
-            <span>${state.phase === 'worldmap' ? `已通關 ${state.completedStages.length} / ${STAGES.length} 關` : esc(state.map.subtitle)}</span>
+          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+            <h1>${state.phase === 'worldmap' ? '艾爾多利亞・戰略地圖' : esc(state.map.name)}${state.phase === 'battle' ? ` · 第 ${state.turnCount} 回合` : ''}</h1>
             ${state.phase === 'prep' || state.phase === 'battle' ? vcBadge : ''}
+            <span class="badge badge-gold" style="font-size:11px;">💰 ${state.gold} G</span>
+            ${weatherPill}
           </div>
         </div>
         ${ctHtml}
         <div class="camera-controls">
-          <span class="badge badge-gold" style="font-size:12px;">💰 ${state.gold} G</span>
-          ${state.phase === 'prep' ? `<button class="btn" id="btn-open-worldmap">🗺️ 世界地圖</button>` : ''}
-          ${state.phase === 'worldmap' || state.phase === 'prep' ? `<button class="btn" id="btn-open-tavern">🍺 酒館</button>` : ''}
-          <button class="btn" id="btn-open-backpack" title="查看背包">🎒 背包</button>
-          <button class="btn" id="btn-open-compendium" title="冒險圖鑑">📖 圖鑑</button>
-          <button class="btn" id="btn-open-save" title="存檔 / 讀檔">💾 存檔</button>
-          ${
-            state.phase !== 'worldmap'
-              ? `<button class="btn" id="btn-rot-left" title="左轉 90° (Q)">↺ Q</button>
-                 <button class="btn" id="btn-rot-right" title="右轉 90° (E)">↻ E</button>
-                 <button class="btn" id="btn-zoom-in" title="放大地圖">🔍+</button>
-                 <button class="btn" id="btn-zoom-out" title="縮小地圖">🔍-</button>
-                 <button class="btn" id="btn-weather-toggle" title="切換地圖天候特效（晴風/細雨/飄雪/雷暴）">${
-                   ctx.weatherKind === 'snowfall'
-                     ? '❄️ 飄雪'
-                     : ctx.weatherKind === 'thunderstorm'
-                     ? '⚡ 雷暴'
-                     : ctx.weatherKind === 'rain_storm'
-                     ? '🌧️ 細雨'
-                     : '☀️ 晴風'
-                 }</button>`
-              : ''
-          }
-          ${
-            state.phase === 'battle'
-              ? `<button class="btn ${ctx.battleSpeed === 2 ? 'btn-active' : ''}" id="btn-speed-toggle" title="戰鬥速度">⏩ ${ctx.battleSpeed === 2 ? '2x' : '1x'}</button>
-                 <button class="btn ${this.battleLogOpen ? 'btn-active' : ''}" id="btn-toggle-battle-log" title="戰鬥紀錄">📜 紀錄</button>`
-              : ''
-          }
-          <button class="btn" id="btn-mute" title="BGM / 音效開關">${isMuted ? '🔇' : '🎵'}</button>
-          <button class="btn" id="btn-return-title" title="返回標題畫面">🏠</button>
           ${
             state.phase === 'prep'
-              ? `<button class="btn btn-gold" id="btn-start-battle">開始戰鬥 ▶</button>`
+              ? `<button class="btn btn-gold" id="btn-start-battle">⚔️ 開始戰鬥</button>`
               : ''
           }
+          <button class="btn ${this.sysMenuOpen ? 'btn-active' : ''}" id="btn-sys-menu" title="開啟系統選單">⚙ 選單</button>
         </div>
       </div>
+      ${sysPopover}
+      ${mapDock}
     `;
   }
 
@@ -1010,7 +1036,7 @@ export class TacticalHud {
 
     const previewHtml =
       targetPreview && targetUnit
-        ? this.renderTargetPreview(targetPreview, targetUnit)
+        ? this.renderTargetPreview(targetPreview, targetUnit, activeUnit)
         : '';
 
     const midDlgHtml =
@@ -1131,14 +1157,15 @@ export class TacticalHud {
               </div>`
             : ''
         }
-        ${renderStatBars(unit.stats, true)}
-        <div class="icon-row" style="margin-top:6px;font-size:11px;color:#cbd5e1;justify-content:space-between;">
+        ${this.unitStatsExpanded ? renderStatBars(unit.stats, true) : ''}
+        <div class="icon-row" style="margin-top:6px;font-size:11px;color:#e0f2fe;justify-content:space-between;">
           <div class="icon-row" style="gap:4px;">
-            ${wpn ? `<img class="px-icon" style="width:18px;height:18px;" src="${getWeaponIconUrl(wpn.weaponType, wpn.colorHex)}" alt="" /><span>${esc(wpn.name)}</span>` : '<span style="color:var(--text-muted);">空手</span>'}
+            ${wpn ? `<img class="px-icon" style="width:18px;height:18px;" src="${getWeaponIconUrl(wpn.weaponType, wpn.colorHex)}" alt="" /><span>${esc(wpn.name)}</span>` : '<span style="color:#bfdbfe;">空手</span>'}
           </div>
           <div class="icon-row" style="gap:4px;">
-            ${arm ? `<img class="px-icon" style="width:18px;height:18px;" src="${getArmorIconUrl(arm.id)}" alt="" /><span>${esc(arm.name)}</span>` : '<span style="color:var(--text-muted);">無防具</span>'}
+            ${arm ? `<img class="px-icon" style="width:18px;height:18px;" src="${getArmorIconUrl(arm.id)}" alt="" /><span>${esc(arm.name)}</span>` : '<span style="color:#bfdbfe;">無防具</span>'}
           </div>
+          <button class="btn" id="btn-toggle-unit-stats" style="padding:1px 6px;font-size:10px;">${this.unitStatsExpanded ? '收合 ▴' : '數值 ▾'}</button>
         </div>
         <div style="font-size:11px;color:var(--text-muted);margin-top:5px;display:flex;justify-content:space-between;">
           <span>朝向: ${getFacingLabel(unit.facing)}</span>
@@ -1165,32 +1192,73 @@ export class TacticalHud {
     `;
   }
 
-  private renderTargetPreview(preview: AttackPreview, target: UnitState): string {
-    const amountColor = preview.isHeal ? '#4ade80' : '#f87171';
+  private renderTargetPreview(
+    preview: AttackPreview,
+    target: UnitState,
+    attacker: UnitState | null = null
+  ): string {
+    const amountColor = preview.isHeal ? '#4ade80' : '#fca5a5';
     const sign = preview.isHeal ? '+' : '-';
     const stPrev = preview.statusPreview;
     const stDef = stPrev ? STATUS_DEFS[stPrev.status] : null;
     const stBadgeHtml =
       stPrev && stDef
         ? stPrev.immune
-          ? `<span class="badge badge-red">附帶：${esc(stDef.name)}（目標免疫！）</span>`
-          : `<span class="badge badge-gold">附帶：${esc(stDef.name)} ${Math.round(stPrev.chance * 100)}%</span>`
+          ? `<span class="badge badge-red">${esc(stDef.name)}（免疫）</span>`
+          : `<span class="badge badge-gold">${esc(stDef.name)} ${Math.round(stPrev.chance * 100)}%</span>`
         : '';
 
+    const curPct = Math.max(0, Math.min(100, (target.stats.hp / Math.max(1, target.stats.maxHp)) * 100));
+    const afterHp = preview.isHeal
+      ? Math.min(target.stats.maxHp, target.stats.hp + preview.expectedAmount)
+      : Math.max(0, target.stats.hp - preview.expectedAmount);
+    const afterPct = Math.max(0, Math.min(100, (afterHp / Math.max(1, target.stats.maxHp)) * 100));
+    const isLethal = !preview.isHeal && !preview.isBlocked && afterHp <= 0;
+
     return `
-      <div class="panel target-preview">
-        <div style="font-size:12px;color:var(--text-muted);">目標：<strong>${esc(target.name)}</strong></div>
-        ${
-          preview.isBlocked
-            ? `<div class="preview-amount" style="color:#fbbf24;font-size:14px;">無法攻擊：${esc(preview.blockReason ?? '超出射程或視線受阻')}</div>`
-            : `<div class="preview-amount" style="color:${amountColor};">預計 ${preview.isHeal ? '恢復' : '傷害'} ${sign}${preview.expectedAmount}</div>`
-        }
-        <div class="preview-tags">
-          <span class="badge">${esc(preview.elevationLabel)}</span>
-          <span class="badge ${preview.facingRelation === 'back' ? 'badge-red' : preview.facingRelation === 'side' ? 'badge-gold' : ''}">
-            ${esc(preview.facingLabel)}
-          </span>
-          ${stBadgeHtml}
+      <div class="panel target-preview clash-forecast">
+        <div class="clash-row">
+          ${
+            attacker
+              ? `<div class="clash-side">
+                  <img class="clash-avatar" src="${getCharacterPortraitUrl(attacker.name, attacker.race, attacker.job)}" alt="${esc(attacker.name)}" />
+                  <div class="clash-name">${esc(attacker.name)}</div>
+                </div>`
+              : ''
+          }
+          <div class="clash-center">
+            ${
+              preview.isBlocked
+                ? `<div class="preview-amount" style="color:#fbbf24;font-size:13px;">無法施放：${esc(preview.blockReason ?? '超出射程')}</div>`
+                : `<div class="clash-numbers">
+                    <span class="preview-amount" style="color:${amountColor};">${sign}${preview.expectedAmount}</span>
+                    ${preview.hitChance !== undefined ? `<span class="clash-hit">HIT ${preview.hitChance}%</span>` : ''}
+                    ${isLethal ? `<span class="badge badge-red">💀 擊殺預告</span>` : ''}
+                    ${preview.counterWarning ? `<span class="badge badge-red">⚠️ 反擊</span>` : ''}
+                  </div>`
+            }
+            <div class="clash-hp-bar">
+              <div class="clash-hp-after" style="width:${preview.isHeal ? curPct : afterPct}%"></div>
+              ${
+                !preview.isHeal && !preview.isBlocked
+                  ? `<div class="clash-hp-loss" style="left:${afterPct}%;width:${Math.max(0, curPct - afterPct)}%"></div>`
+                  : ''
+              }
+              <span class="clash-hp-label">HP ${target.stats.hp} → ${afterHp} / ${target.stats.maxHp}</span>
+            </div>
+            <div class="preview-tags">
+              <span class="badge">${esc(preview.elevationLabel)}</span>
+              <span class="badge ${preview.facingRelation === 'back' ? 'badge-red' : preview.facingRelation === 'side' ? 'badge-gold' : ''}">
+                ${esc(preview.facingLabel)}
+              </span>
+              ${preview.weatherLabel ? `<span class="badge badge-gold">${esc(preview.weatherLabel)}</span>` : ''}
+              ${stBadgeHtml}
+            </div>
+          </div>
+          <div class="clash-side">
+            <img class="clash-avatar enemy" src="${getCharacterPortraitUrl(target.name, target.race, target.job)}" alt="${esc(target.name)}" />
+            <div class="clash-name">${esc(target.name)}</div>
+          </div>
         </div>
       </div>
     `;
@@ -2021,6 +2089,15 @@ export class TacticalHud {
     q('btn-zoom-out')?.addEventListener('click', () => this.cb.onZoomOut?.());
     q('btn-speed-toggle')?.addEventListener('click', () => this.cb.onToggleSpeed?.());
     q('btn-weather-toggle')?.addEventListener('click', () => this.cb.onCycleWeather?.());
+    q('btn-danger-zone')?.addEventListener('click', () => this.cb.onToggleDangerZone?.());
+    q('btn-sys-menu')?.addEventListener('click', () => {
+      this.sysMenuOpen = !this.sysMenuOpen;
+      if (this.lastCtx) this.render(this.lastCtx);
+    });
+    q('btn-toggle-unit-stats')?.addEventListener('click', () => {
+      this.unitStatsExpanded = !this.unitStatsExpanded;
+      if (this.lastCtx) this.render(this.lastCtx);
+    });
     q('btn-mute')?.addEventListener('click', () => this.cb.onToggleMute());
     q('btn-title-mute')?.addEventListener('click', () => this.cb.onToggleMute());
     q('btn-start-battle')?.addEventListener('click', () => this.cb.onStartBattle());

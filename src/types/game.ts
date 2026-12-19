@@ -354,6 +354,20 @@ export interface VictoryCondition {
   label: string;
 }
 
+export type WeatherType = 'sunny_breeze' | 'rain_storm' | 'snowfall' | 'thunderstorm';
+
+export interface MapObjectState {
+  id: string;
+  kind: 'chest' | 'barrel';
+  x: number;
+  z: number;
+  triggered?: boolean;
+  goldReward?: number;
+  itemId?: string;
+  weaponId?: string;
+  label?: string;
+}
+
 export interface MapData {
   id: string;
   name: string;
@@ -363,6 +377,8 @@ export interface MapData {
   tiles: TileData[];
   deploymentTiles: Array<{ x: number; z: number }>;
   enemies: EnemySpawn[];
+  mapObjects?: MapObjectState[];
+  defaultWeather?: WeatherType;
   introDialogue: DialogueLine[];
   victoryDialogue: DialogueLine[];
   midBattleDialogue?: MidBattleDialogue;
@@ -402,6 +418,8 @@ export interface BattleState {
   recruitedIds: string[];
   triggeredMidDialogues: string[];
   battleLog: string[];
+  weather?: WeatherType;
+  mapObjects?: MapObjectState[];
 }
 
 export interface AttackPreview {
@@ -413,6 +431,10 @@ export interface AttackPreview {
   elevationLabel: string;
   facingRelation: 'front' | 'side' | 'back';
   facingLabel: string;
+  weatherLabel?: string;
+  weatherMultiplier?: number;
+  hitChance?: number;
+  counterWarning?: boolean;
   statusPreview?: {
     status: StatusEffect;
     chance: number;

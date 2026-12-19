@@ -35,11 +35,14 @@ import type {
   SkillDef,
   StatusEffect,
   UnitState,
+  WeatherType,
 } from '../types/game';
 import {
   computeFacingToward,
   getElevationMultiplier,
   getFacingRelation,
+  getReachableTiles,
+  getTargetableTiles,
   getTile,
   getUnitAt,
   manhattan,
@@ -200,6 +203,8 @@ export function createInitialBattleState(stageIndex = 0): BattleState {
     recruitedIds: [],
     triggeredMidDialogues: [],
     battleLog: [],
+    weather: stage.defaultWeather ?? 'sunny_breeze',
+    mapObjects: (stage.mapObjects ?? []).map((o) => ({ ...o, triggered: false })),
   };
 }
 
@@ -288,7 +293,189 @@ export function loadStageIntoState(state: BattleState, stageIndex: number): Batt
     turnCount: 1,
     moveUndoSnapshot: null,
     battleLog: [],
+    weather: stage.defaultWeather ?? 'sunny_breeze',
+    mapObjects: (stage.mapObjects ?? []).map((o) => ({ ...o, triggered: false })),
   };
+}
+
+export interface WeatherTacticalInfo {
+  weather: WeatherType;
+  label: string;
+  shortBonus: string;
+  fireMult: number;
+  lightningMult: number;
+  iceMult: number;
+  holyMult: number;
+  walkMoveMod: number;
+  bowRangeMod: number;
+}
+
+export function getWeatherTacticalInfo(weather: WeatherType = 'sunny_breeze'): WeatherTacticalInfo {
+  switch (weather) {
+    case 'rain_storm':
+      return {
+        weather,
+        label: '🌧️ 細雨',
+        shortBonus: '雷+20% · 火-15%',
+        fireMult: 0.85,
+        lightningMult: 1.2,
+        iceMult: 1.0,
+        holyMult: 1.0,
+        walkMoveMod: 0,
+        bowRangeMod: 0,
+      };
+    case 'snowfall':
+      return {
+        weather,
+        label: '❄️ 飄雪',
+        shortBonus: '步行移動-1 · 冰+15%',
+        fireMult: 0.9,
+        lightningMult: 1.0,
+        iceMult: 1.15,
+        holyMult: 1.0,
+        walkMoveMod: -1,
+        bowRangeMod: 0,
+      };
+    case 'thunderstorm':
+      return {
+        weather,
+        label: '⚡ 雷暴',
+        shortBonus: '雷+25% · 火-20%',
+        fireMult: 0.8,
+        lightningMult: 1.25,
+        iceMult: 1.0,
+        holyMult: 1.0,
+        walkMoveMod: 0,
+        bowRangeMod: 0,
+      };
+    case 'sunny_breeze':
+    default:
+      return {
+        weather: 'sunny_breeze',
+        label: '☀️ 晴風',
+        shortBonus: '火/聖+15% · 弓+1',
+        fireMult: 1.15,
+        lightningMult: 1.0,
+        iceMult: 1.0,
+        holyMult: 1.15,
+        walkMoveMod: 0,
+        bowRangeMod: 1,
+      };
+  }
+}
+
+export function getEffectiveMoveForUnit(state: BattleState, unit: UnitState): number {
+  const info = getWeatherTacticalInfo(state.weather);
+  const mod = unit.canFly ? 0 : info.walkMoveMod;
+  return Math.max(2, unit.stats.move + mod);
+}
+
+export function getEffectiveBowRangeBonus(state: BattleState, unit: UnitState): number {
+  const info = getWeatherTacticalInfo(state.weather);
+  const wpn = unit.weaponId ? WEAPONS[unit.weaponId] : undefined;
+  if (wpn?.weaponType === 'bow' || unit.job === 'hunter') {
+    return info.bowRangeMod;
+  }
+  return 0;
+}
+
+export function getEnemyDangerTiles(state: BattleState): Array<{ x: number; z: number }> {
+  const dangerSet = new Map<string, { x: number; z: number }>();
+  for (const enemy of state.units) {
+    if (!enemy.alive || enemy.team !== 'enemy') continue;
+    const effMove = getEffectiveMoveForUnit(state, enemy);
+    const moverProxy: UnitState = {
+      ...enemy,
+      stats: { ...enemy.stats, move: effMove },
+    };
+    const reach = getReachableTiles(state.map, state.units, moverProxy);
+    const wpn = enemy.weaponId ? WEAPONS[enemy.weaponId] : undefined;
+    const rMin = wpn?.rangeMin ?? 1;
+    const rMax = (wpn?.rangeMax ?? 1) + getEffectiveBowRangeBonus(state, enemy);
+    const origins = [{ x: enemy.x, z: enemy.z }, ...reach];
+    for (const o of origins) {
+      const atkTiles = getTargetableTiles(state.map, o.x, o.z, rMin, rMax, 4, true);
+      for (const t of atkTiles) {
+        dangerSet.set(`${t.x},${t.z}`, t);
+      }
+    }
+  }
+  return Array.from(dangerSet.values());
+}
+
+export function checkMapObjectOnMove(state: BattleState, unit: UnitState): GameEvent[] {
+  const events: GameEvent[] = [];
+  if (unit.team !== 'player' || !state.mapObjects) return events;
+  const obj = state.mapObjects.find(
+    (o) => !o.triggered && o.kind === 'chest' && o.x === unit.x && o.z === unit.z
+  );
+  if (!obj) return events;
+  obj.triggered = true;
+  if (obj.goldReward && obj.goldReward > 0) {
+    state.gold += obj.goldReward;
+    events.push({
+      type: 'skill_mastered',
+      unitId: unit.id,
+      x: unit.x,
+      z: unit.z,
+      text: `🎁 寶箱 +${obj.goldReward}G`,
+      color: '#fde047',
+    });
+  }
+  if (obj.itemId && ITEMS[obj.itemId]) {
+    state.inventory[obj.itemId] = (state.inventory[obj.itemId] ?? 0) + 1;
+    events.push({
+      type: 'status',
+      unitId: unit.id,
+      x: unit.x,
+      z: unit.z,
+      text: `獲得 ${ITEMS[obj.itemId].name}！`,
+      color: '#67e8f9',
+    });
+  }
+  if (obj.weaponId && WEAPONS[obj.weaponId] && !state.ownedWeapons.includes(obj.weaponId)) {
+    state.ownedWeapons.push(obj.weaponId);
+    events.push({
+      type: 'status',
+      unitId: unit.id,
+      x: unit.x,
+      z: unit.z,
+      text: `獲得裝備 ${WEAPONS[obj.weaponId].name}！`,
+      color: '#fcd34d',
+    });
+  }
+  appendBattleLog(state, events);
+  return events;
+}
+
+export function detonateBarrelAt(
+  state: BattleState,
+  attacker: UnitState,
+  targetX: number,
+  targetZ: number,
+  events: GameEvent[]
+): boolean {
+  if (!state.mapObjects) return false;
+  const barrel = state.mapObjects.find(
+    (o) => !o.triggered && o.kind === 'barrel' && o.x === targetX && o.z === targetZ
+  );
+  if (!barrel) return false;
+  barrel.triggered = true;
+  events.push({
+    type: 'damage',
+    x: barrel.x,
+    z: barrel.z,
+    text: '💥 火藥桶引爆！',
+    color: '#fb923c',
+  });
+  const blastDmg = 36;
+  for (const u of state.units) {
+    if (!u.alive) continue;
+    if (manhattan({ x: u.x, z: u.z }, { x: barrel.x, z: barrel.z }) <= 1) {
+      applyDamageWithReactions(state, attacker, u, blastDmg, false, events, ' 爆炎!');
+    }
+  }
+  return true;
 }
 
 export function getRaceJobTree(race: RaceId): RaceJobNode[] {
@@ -962,6 +1149,8 @@ export function previewAction(
       4,
       Math.round(raw * elev.multiplier * facing.multiplier * shieldMult * petrifyMult * sleepMult)
     );
+    const wpn = attacker.weaponId ? WEAPONS[attacker.weaponId] : undefined;
+    const isMelee = !wpn || wpn.rangeMax <= 1;
     return {
       expectedAmount: dmg,
       isHeal: false,
@@ -970,6 +1159,8 @@ export function previewAction(
       elevationLabel: elev.label,
       facingRelation: facing.relation,
       facingLabel: facing.label,
+      hitChance: hasStatus(attacker, 'blind') ? 50 : 100,
+      counterWarning: isMelee && target.reactionSkillId === 'rx_counter' && !hasStatus(target, 'disable'),
     };
   }
 
@@ -1051,10 +1242,47 @@ export function previewAction(
   const shieldMult = hasStatus(target, 'shield') ? 0.75 : 1;
   const petrifyMult = hasStatus(target, 'petrify') ? 0.5 : 1;
   const sleepMult = isPhys && hasStatus(target, 'sleep') ? 1.25 : 1;
+  const wInfo = getWeatherTacticalInfo(state.weather);
+  const elem =
+    skill.element ??
+    (/fire|flame|sun|meteor|火|炎|焰|焚/.test(`${skill.id}${skill.name}`)
+      ? 'fire'
+      : /thunder|bolt|ramuh|spark|lightning|雷|電|閃/.test(`${skill.id}${skill.name}`)
+      ? 'lightning'
+      : /ice|frost|snow|blizzard|冰|霜|雪|寒/.test(`${skill.id}${skill.name}`)
+      ? 'ice'
+      : /holy|light|sacred|judgment|聖|光|審判/.test(`${skill.id}${skill.name}`)
+      ? 'holy'
+      : undefined);
+  let weatherMult = 1.0;
+  let weatherLabel: string | undefined;
+  if (elem === 'fire' && wInfo.fireMult !== 1.0) {
+    weatherMult = wInfo.fireMult;
+    weatherLabel = `${wInfo.label} 火${weatherMult > 1 ? '+' : ''}${Math.round((weatherMult - 1) * 100)}%`;
+  } else if (elem === 'lightning' && wInfo.lightningMult !== 1.0) {
+    weatherMult = wInfo.lightningMult;
+    weatherLabel = `${wInfo.label} 雷+${Math.round((weatherMult - 1) * 100)}%`;
+  } else if (elem === 'ice' && wInfo.iceMult !== 1.0) {
+    weatherMult = wInfo.iceMult;
+    weatherLabel = `${wInfo.label} 冰+${Math.round((weatherMult - 1) * 100)}%`;
+  } else if (elem === 'holy' && wInfo.holyMult !== 1.0) {
+    weatherMult = wInfo.holyMult;
+    weatherLabel = `${wInfo.label} 聖+${Math.round((weatherMult - 1) * 100)}%`;
+  }
+
   const raw = off * skill.power * 1.15 - def * 0.42;
   const dmg = Math.max(
     6,
-    Math.round(raw * elev.multiplier * facing.multiplier * thiefBackBonus * shieldMult * petrifyMult * sleepMult)
+    Math.round(
+      raw *
+        elev.multiplier *
+        facing.multiplier *
+        thiefBackBonus *
+        shieldMult *
+        petrifyMult *
+        sleepMult *
+        weatherMult
+    )
   );
 
   return {
@@ -1065,6 +1293,11 @@ export function previewAction(
     elevationLabel: elev.label,
     facingRelation: facing.relation,
     facingLabel: facing.label,
+    weatherLabel,
+    weatherMultiplier: weatherMult,
+    hitChance: isPhys && hasStatus(attacker, 'blind') ? 50 : 100,
+    counterWarning:
+      isPhys && skill.rangeMax <= 1 && target.reactionSkillId === 'rx_counter' && !hasStatus(target, 'disable'),
     statusPreview,
   };
 }
@@ -1371,11 +1604,23 @@ export function executeBasicAttack(state: BattleState, attackerId: string, targe
   const events: GameEvent[] = [];
   const attacker = state.units.find((u) => u.id === attackerId);
   const target = getUnitAt(state.units, targetX, targetZ);
-  if (!attacker || !target || attacker.hasActed || !canUnitAct(attacker)) return events;
+  const barrelHit = state.mapObjects?.some(
+    (o) => !o.triggered && o.kind === 'barrel' && o.x === targetX && o.z === targetZ
+  );
+  if (!attacker || (!target && !barrelHit) || attacker.hasActed || !canUnitAct(attacker)) return events;
 
-  attacker.facing = computeFacingToward(attacker.x, attacker.z, target.x, target.z, attacker.facing);
+  attacker.facing = computeFacingToward(attacker.x, attacker.z, targetX, targetZ, attacker.facing);
   attacker.hasActed = true;
   state.moveUndoSnapshot = null;
+
+  if (!target && barrelHit) {
+    detonateBarrelAt(state, attacker, targetX, targetZ, events);
+    checkMidBattleDialogue(state, events);
+    checkBattleEnd(state, events);
+    appendBattleLog(state, events);
+    return events;
+  }
+  if (!target) return events;
 
   if (hasStatus(attacker, 'blind') && Math.random() < 0.5) {
     events.push({
@@ -1458,6 +1703,17 @@ export function executeSkill(
 
   let validMasteryTrigger = false;
   const hitUnitIds = new Set<string>();
+
+  if (skill.damageType === 'physical' || skill.damageType === 'magical') {
+    const barrelsInAoe = (state.mapObjects ?? []).filter(
+      (o) => !o.triggered && o.kind === 'barrel' && manhattan({ x: o.x, z: o.z }, { x: centerX, z: centerZ }) <= skill.aoeRadius
+    );
+    for (const b of barrelsInAoe) {
+      if (detonateBarrelAt(state, caster, b.x, b.z, events)) {
+        validMasteryTrigger = true;
+      }
+    }
+  }
 
   for (const tgt of targets) {
     if (skill.revivesKo && !tgt.alive && (tgt.koCountdown ?? 0) > 0) {

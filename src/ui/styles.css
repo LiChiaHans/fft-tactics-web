@@ -2250,3 +2250,238 @@ body,
     rgba(14, 30, 68, 0.24) 100%
   );
 }
+
+
+/* ==========================================================================
+   v2.6 SLIM FFTA HUD, MAP DOCK, MENU POPOVER, CLASH FORECAST & ZERO-OVERLAP
+   ========================================================================== */
+
+.top-bar-slim {
+  padding: 6px 14px !important;
+  min-height: 54px;
+}
+
+.weather-pill {
+  padding: 3px 9px !important;
+  font-size: 11px !important;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  border-radius: 12px !important;
+  background: linear-gradient(180deg, rgba(25, 68, 168, 0.9) 0%, rgba(16, 44, 118, 0.94) 100%) !important;
+  border: 1.5px solid #e6e286 !important;
+}
+
+.weather-bonus {
+  color: #fef08a;
+  font-size: 10px;
+  font-weight: 700;
+}
+
+.sys-menu-popover {
+  position: absolute;
+  top: 66px;
+  right: 12px;
+  z-index: 45;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px;
+  min-width: 158px;
+}
+
+.sys-menu-popover .btn {
+  width: 100%;
+  text-align: left;
+  padding: 6px 10px;
+  font-size: 12px;
+}
+
+/* Floating Right-Edge Circular Map Control Dock */
+.map-dock {
+  position: absolute;
+  right: 14px;
+  top: 50%;
+  transform: translateY(-50%);
+  z-index: 16;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  pointer-events: auto;
+}
+
+.dock-btn {
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  border: 2px solid #d7d074;
+  background: linear-gradient(180deg, rgba(36, 72, 168, 0.9) 0%, rgba(20, 42, 114, 0.95) 100%);
+  color: #ffffff;
+  font-size: 14px;
+  font-weight: 800;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 3px 10px rgba(8, 16, 46, 0.72), inset 0 1px 0 rgba(255, 250, 200, 0.45);
+  transition: transform 0.12s ease, border-color 0.14s ease, box-shadow 0.14s ease;
+}
+
+.dock-btn:hover {
+  transform: scale(1.08);
+  border-color: #fff6a8;
+  box-shadow: 0 0 12px rgba(250, 204, 21, 0.55);
+}
+
+.dock-btn.dock-active {
+  background: linear-gradient(180deg, #f5da64 0%, #c88d1e 100%);
+  color: #1c1205;
+  border-color: #fff8be;
+}
+
+.dock-btn.dock-danger {
+  background: linear-gradient(180deg, #ef4444 0%, #991b1b 100%);
+  border-color: #fecaca;
+  box-shadow: 0 0 14px rgba(239, 68, 68, 0.75);
+}
+
+/* Fix tactical tip banner so it NEVER overlaps top bar */
+.tactical-tip-banner {
+  position: absolute !important;
+  top: auto !important;
+  bottom: 14px !important;
+  left: 50% !important;
+  transform: translateX(-50%) !important;
+  z-index: 15;
+  max-width: min(540px, calc(100vw - 32px));
+  font-size: 11px;
+  padding: 5px 12px !important;
+}
+
+/* FFTA Dual-Side Battle Clash Forecast Bar */
+.clash-forecast {
+  min-width: min(440px, calc(100vw - 24px));
+  padding: 10px 14px !important;
+}
+
+.clash-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.clash-side {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  width: 58px;
+  flex-shrink: 0;
+}
+
+.clash-avatar {
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  object-fit: cover;
+  object-position: top center;
+  border: 2.5px solid #60a5fa;
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.75);
+}
+
+.clash-avatar.enemy {
+  border-color: #f87171;
+}
+
+.clash-name {
+  font-size: 10px;
+  font-weight: 700;
+  color: #f5f3d8;
+  white-space: nowrap;
+  max-width: 60px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.clash-center {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+}
+
+.clash-numbers {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.clash-hit {
+  font-size: 12px;
+  font-weight: 800;
+  color: #fde047;
+  text-shadow: 1px 1px 0 #0b1433;
+}
+
+.clash-hp-bar {
+  position: relative;
+  height: 16px;
+  border-radius: 3px;
+  background: rgba(8, 12, 28, 0.92);
+  border: 1.5px solid #d7d074;
+  overflow: hidden;
+}
+
+.clash-hp-after {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  background: linear-gradient(90deg, #16a34a 0%, #4ade80 100%);
+}
+
+.clash-hp-loss {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  background: linear-gradient(90deg, #ef4444 0%, #fbbf24 100%);
+  animation: hpLossPulse 0.7s ease-in-out infinite alternate;
+}
+
+.clash-hp-label {
+  position: relative;
+  z-index: 2;
+  display: block;
+  text-align: center;
+  font-size: 10px;
+  font-weight: 800;
+  line-height: 14px;
+  color: #ffffff;
+  text-shadow: 1px 1px 0 #000;
+}
+
+@keyframes hpLossPulse {
+  from { opacity: 0.45; }
+  to { opacity: 1.0; }
+}
+
+@media (max-width: 760px) {
+  .map-dock {
+    top: auto;
+    bottom: 132px;
+    right: 8px;
+    transform: none;
+    gap: 5px;
+  }
+  .dock-btn {
+    width: 34px;
+    height: 34px;
+    font-size: 12px;
+  }
+  .weather-bonus {
+    display: none;
+  }
+}

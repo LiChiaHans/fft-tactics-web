@@ -1094,4 +1094,70 @@ runTest('battleLog records events (capped at 15) & getLatestSaveSlotId returns m
   assert.equal(core.getLatestSaveSlotId(), 2, 'getLatestSaveSlotId returns newest saved slot (2)');
 });
 
+// 36. v2.6 Tactical Weather modifiers (fire/lightning/move/bow range)
+runTest('Weather tactical modifiers scale fire/lightning damage, snow move, and sunny bow range', () => {
+  const state = core.createInitialBattleState(0);
+  const mage = state.units.find((u) => u.team === 'player' && u.job === 'mage');
+  const hunter = state.units.find((u) => u.team === 'player' && u.job === 'hunter');
+  const knight = state.units.find((u) => u.team === 'player' && u.job === 'swordsman');
+  const enemy = state.units.find((u) => u.team === 'enemy');
+  assert.ok(mage && hunter && knight && enemy);
+
+  state.weather = 'sunny_breeze';
+  const sunFire = core.previewAction(state, mage, enemy, 'skl_fireball');
+  assert.equal(core.getEffectiveBowRangeBonus(state, hunter), 1, 'Sunny breeze grants +1 bow range');
+  assert.equal(core.getEffectiveMoveForUnit(state, knight), knight.stats.move);
+
+  state.weather = 'rain_storm';
+  const rainFire = core.previewAction(state, mage, enemy, 'skl_fireball');
+  assert.ok(sunFire.expectedAmount > rainFire.expectedAmount, 'Sunny fire damage > rainy fire damage');
+
+  state.weather = 'snowfall';
+  assert.equal(core.getEffectiveMoveForUnit(state, knight), Math.max(2, knight.stats.move - 1), 'Snowfall reduces grounded move by 1');
+  assert.equal(core.getEffectiveMoveForUnit(state, mage), mage.stats.move, 'Flying mage ignores snowfall move penalty');
+});
+
+// 37. v2.6 Interactive Map Objects: Treasure Chest & Explosive Powder Barrel
+runTest('Map interactables: stepping on chest grants loot, attacking barrel detonates 3x3 blast', () => {
+  const state = core.createInitialBattleState(0);
+  state.phase = 'battle';
+  const hero = state.units.find((u) => u.team === 'player');
+  const enemy = state.units.find((u) => u.team === 'enemy');
+  assert.ok(hero && enemy && state.mapObjects && state.mapObjects.length >= 2);
+
+  const chest = state.mapObjects.find((o) => o.kind === 'chest');
+  const barrel = state.mapObjects.find((o) => o.kind === 'barrel');
+  assert.ok(chest && barrel);
+
+  const goldBefore = state.gold;
+  hero.x = chest.x;
+  hero.z = chest.z;
+  const chestEvs = core.checkMapObjectOnMove(state, hero);
+  assert.ok(chest.triggered, 'Chest marked triggered');
+  assert.ok(state.gold > goldBefore, 'Chest awarded gold');
+  assert.ok(chestEvs.length > 0, 'Chest emitted loot event');
+
+  // Position enemy adjacent to barrel and attack barrel tile
+  enemy.x = barrel.x - 1;
+  enemy.z = barrel.z;
+  const hpBefore = enemy.stats.hp;
+  hero.x = barrel.x + 1;
+  hero.z = barrel.z;
+  hero.hasActed = false;
+  core.executeBasicAttack(state, hero.id, barrel.x, barrel.z);
+  assert.ok(barrel.triggered, 'Barrel detonated on attack');
+  assert.ok(enemy.stats.hp < hpBefore, 'Adjacent enemy took barrel blast damage');
+});
+
+// 38. v2.6 Enemy Danger Zone & Multi-Stage Walkable Roof Buildings
+runTest('getEnemyDangerTiles computes threat area and stages 0/2/4/5 include walkable roof buildings', () => {
+  const state = core.createInitialBattleState(0);
+  const danger = core.getEnemyDangerTiles(state);
+  assert.ok(danger.length > 0, 'Enemy danger zone is non-empty');
+  for (const idx of [0, 2, 4, 5]) {
+    const hasRoof = core.STAGES[idx].tiles.some((t) => t.terrain === 'roof' && t.walkable);
+    assert.ok(hasRoof, `Stage ${idx} has walkable 3D roof buildings`);
+  }
+});
+
 console.log(`\nAll ${passed} headless core tests passed!`);

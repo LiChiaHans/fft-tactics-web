@@ -2045,6 +2045,25 @@ export const STAGES: MapData[] = [
       { x: 5, z: 8 },
       { x: 6, z: 8 },
     ],
+    defaultWeather: 'sunny_breeze',
+    mapObjects: [
+      {
+        id: 'obj_s0_chest_roof',
+        kind: 'chest',
+        x: 9,
+        z: 6,
+        goldReward: 120,
+        itemId: 'itm_hp_potion',
+        label: '守橋人屋頂寶箱',
+      },
+      {
+        id: 'obj_s0_barrel_bridge',
+        kind: 'barrel',
+        x: 5,
+        z: 2,
+        label: '帝國火藥桶',
+      },
+    ],
     enemies: [
       {
         id: 'enm_1_guard',
@@ -2275,6 +2294,9 @@ export const STAGES: MapData[] = [
     statScale: { hp: 0.78, atk: 0.82, def: 0.85 },
     victoryCondition: { type: 'rout', label: '全滅迷霧盜賊團' },
     tiles: makeGrid(10, 10, (x, z) => {
+      if ((x === 2 || x === 3) && (z === 3 || z === 4)) {
+        return { height: 3, terrain: 'roof' };
+      }
       if ((x === 4 || x === 5) && z >= 3 && z <= 6) {
         return { height: 2, terrain: 'stone' };
       }
@@ -2283,6 +2305,25 @@ export const STAGES: MapData[] = [
       }
       return { height: 1, terrain: 'grass' };
     }),
+    defaultWeather: 'rain_storm',
+    mapObjects: [
+      {
+        id: 'obj_s3_chest',
+        kind: 'chest',
+        x: 2,
+        z: 3,
+        goldReward: 180,
+        itemId: 'itm_phoenix_down',
+        label: '盜賊屋頂贓物箱',
+      },
+      {
+        id: 'obj_s3_barrel',
+        kind: 'barrel',
+        x: 4,
+        z: 3,
+        label: '營地火藥桶',
+      },
+    ],
     deploymentTiles: [
       { x: 3, z: 8 },
       { x: 4, z: 8 },
@@ -2385,6 +2426,25 @@ export const STAGES: MapData[] = [
       { x: 5, z: 8 },
       { x: 6, z: 8 },
     ],
+    defaultWeather: 'sunny_breeze',
+    mapObjects: [
+      {
+        id: 'obj_s0_chest_roof',
+        kind: 'chest',
+        x: 9,
+        z: 6,
+        goldReward: 120,
+        itemId: 'itm_hp_potion',
+        label: '守橋人屋頂寶箱',
+      },
+      {
+        id: 'obj_s0_barrel_bridge',
+        kind: 'barrel',
+        x: 5,
+        z: 2,
+        label: '帝國火藥桶',
+      },
+    ],
     enemies: [
       {
         id: 'enm_4_golem',
@@ -2450,6 +2510,9 @@ export const STAGES: MapData[] = [
     statScale: { hp: 0.90, atk: 0.92, def: 0.92 },
     victoryCondition: { type: 'defeat_boss', bossId: 'enm_5_commander', label: '擊破聖城指揮官・亞瑟' },
     tiles: makeGrid(11, 11, (x, z) => {
+      if ((x <= 1 || x >= 9) && (z === 3 || z === 4)) {
+        return { height: 4, terrain: 'roof' };
+      }
       if (z <= 2) return { height: 4, terrain: 'stone' };
       if (z === 3 || z === 4) return { height: 3, terrain: 'stone' };
       if ((x === 2 || x === 8) && z === 5) {
@@ -2463,6 +2526,25 @@ export const STAGES: MapData[] = [
       }
       return { height: 1, terrain: 'grass' };
     }),
+    defaultWeather: 'sunny_breeze',
+    mapObjects: [
+      {
+        id: 'obj_s5_chest',
+        kind: 'chest',
+        x: 0,
+        z: 3,
+        goldReward: 240,
+        itemId: 'itm_mp_ether',
+        label: '城樓補給箱',
+      },
+      {
+        id: 'obj_s5_barrel',
+        kind: 'barrel',
+        x: 5,
+        z: 4,
+        label: '城門火藥桶',
+      },
+    ],
     deploymentTiles: [
       { x: 3, z: 9 },
       { x: 4, z: 9 },
@@ -2561,6 +2643,9 @@ export const STAGES: MapData[] = [
     statScale: { hp: 0.96, atk: 0.96, def: 0.96 },
     victoryCondition: { type: 'defeat_boss', bossId: 'enm_6_archbishop', label: '擊破大主教・塞勒斯' },
     tiles: makeGrid(11, 11, (x, z) => {
+      if ((x === 0 || x === 10) && z >= 4 && z <= 6) {
+        return { height: 4, terrain: 'roof' };
+      }
       if (z <= 2 && x >= 3 && x <= 7) return { height: 4, terrain: 'crystal' };
       if ((x === 3 || x === 7) && z >= 4 && z <= 6) {
         return { height: 3, terrain: 'stone' };
@@ -2570,6 +2655,25 @@ export const STAGES: MapData[] = [
       }
       return { height: 2, terrain: 'stone' };
     }),
+    defaultWeather: 'sunny_breeze',
+    mapObjects: [
+      {
+        id: 'obj_s6_chest',
+        kind: 'chest',
+        x: 10,
+        z: 5,
+        goldReward: 300,
+        itemId: 'itm_phoenix_down',
+        label: '聖堂秘寶箱',
+      },
+      {
+        id: 'obj_s6_barrel',
+        kind: 'barrel',
+        x: 5,
+        z: 4,
+        label: '祭壇爆裂桶',
+      },
+    ],
     deploymentTiles: [
       { x: 3, z: 9 },
       { x: 4, z: 9 },

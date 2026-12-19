@@ -5,6 +5,7 @@ import { decideAIAction } from './core/ai';
 import {
   buyFromTavern,
   cancelPerforming,
+  checkMapObjectOnMove,
   createInitialBattleState,
   deleteSaveSlot,
   endUnitTurn,
@@ -15,8 +16,12 @@ import {
   executeMove,
   executeSkill,
   getAvailableSkills,
+  getEffectiveBowRangeBonus,
+  getEffectiveMoveForUnit,
+  getEnemyDangerTiles,
   getLatestSaveSlotId,
   getTurnOrderPreview,
+  getWeatherTacticalInfo,
   hasStatus,
   isWorldNodeUnlocked,
   listSaveSlots,
@@ -38,7 +43,7 @@ import {
   unequipArmor,
   unequipWeapon,
 } from './core/combat';
-import { getReachableTiles, getTargetableTiles, getTile, getUnitAt } from './core/grid';
+import { findPath, getReachableTiles, getTargetableTiles, getTile, getUnitAt } from './core/grid';
 import { ITEMS, SKILLS, STAGES, WEAPONS, WORLD_MAP_NODES } from './data/gameData';
 import { TacticalScene, VfxKind, WeatherKind } from './render/scene';
 import { AvailableSkillEntry, HudMode, TacticalHud } from './ui/hud';
@@ -64,6 +69,7 @@ let hoveredTile: TileData | null = null;
 let hoveredUnit: UnitState | null = null;
 let animBusy = false;
 let battleSpeed: 1 | 2 = 1;
+let showDangerZone = false;
 let midBattleDialogueLines: DialogueLine[] | null = null;
 let midBattleDialogueIndex = 0;
 
@@ -205,20 +211,31 @@ function updateHighlights(): void {
   const highlights: Array<{
     x: number;
     z: number;
-    kind: 'move' | 'attack' | 'skill' | 'ally' | 'deploy' | 'selected';
+    kind: 'move' | 'attack' | 'skill' | 'ally' | 'deploy' | 'selected' | 'danger';
   }> = [{ x: active.x, z: active.z, kind: 'selected' }];
 
+  if (showDangerZone) {
+    for (const d of getEnemyDangerTiles(state)) {
+      highlights.push({ x: d.x, z: d.z, kind: 'danger' });
+    }
+  }
+
   if (battleMode === 'move' && !active.hasMoved) {
-    const reach = getReachableTiles(state.map, state.units, active);
+    const moverProxy: UnitState = {
+      ...active,
+      stats: { ...active.stats, move: getEffectiveMoveForUnit(state, active) },
+    };
+    const reach = getReachableTiles(state.map, state.units, moverProxy);
     for (const r of reach) highlights.push({ x: r.x, z: r.z, kind: 'move' });
   } else if (battleMode === 'attack' && !active.hasActed) {
     const wpn = active.weaponId ? WEAPONS[active.weaponId] : undefined;
+    const bowBonus = getEffectiveBowRangeBonus(state, active);
     const targets = getTargetableTiles(
       state.map,
       active.x,
       active.z,
       wpn?.rangeMin ?? 1,
-      wpn?.rangeMax ?? 1,
+      (wpn?.rangeMax ?? 1) + bowBonus,
       wpn?.vRange ?? 1,
       wpn?.weaponType === 'bow'
     );
@@ -226,12 +243,13 @@ function updateHighlights(): void {
   } else if (battleMode === 'skill' && selectedSkillId && !active.hasActed) {
     const skl = SKILLS[selectedSkillId];
     if (skl) {
+      const bowBonus = skl.heightRangeBonus ? getEffectiveBowRangeBonus(state, active) : 0;
       const targets = getTargetableTiles(
         state.map,
         active.x,
         active.z,
         skl.rangeMin,
-        skl.rangeMax,
+        skl.rangeMax + bowBonus,
         skl.vRange,
         skl.heightRangeBonus
       );
@@ -324,6 +342,8 @@ function renderAll(): void {
   );
   updateHighlights();
 
+  scene.syncMapObjects(state.mapObjects);
+
   hud.render({
     state,
     dialogueIndex,
@@ -342,7 +362,9 @@ function renderAll(): void {
     saveSlots: listSaveSlots(),
     latestSaveSlotId: getLatestSaveSlotId(),
     battleSpeed,
-    weatherKind: scene.getWeather(),
+    weatherKind: state.weather ?? scene.getWeather(),
+    weatherBonusText: getWeatherTacticalInfo(state.weather ?? scene.getWeather()).shortBonus,
+    showDangerZone,
     midBattleDialogueLines,
     midBattleDialogueIndex,
   });
@@ -645,9 +667,15 @@ const hud = new TacticalHud(hudRoot, {
   onCycleWeather: () => {
     sfx.playUiClick();
     const order: WeatherKind[] = ['sunny_breeze', 'rain_storm', 'snowfall', 'thunderstorm'];
-    const idx = order.indexOf(scene.getWeather());
+    const idx = order.indexOf(state.weather ?? scene.getWeather());
     const next = order[(idx + 1) % order.length];
+    state.weather = next;
     scene.setWeather(next);
+    renderAll();
+  },
+  onToggleDangerZone: () => {
+    sfx.playUiClick();
+    showDangerZone = !showDangerZone;
     renderAll();
   },
   onUndoMove: () => {
@@ -753,9 +781,32 @@ scene.onTileHover = (x, z) => {
   if (x === null || z === null) {
     hoveredTile = null;
     hoveredUnit = null;
+    scene.setPathPreview([]);
   } else {
     hoveredTile = getTile(state.map, x, z) ?? null;
     hoveredUnit = getUnitAt(state.units, x, z) ?? null;
+    const active = getActiveUnit();
+    if (
+      state.phase === 'battle' &&
+      !animBusy &&
+      battleMode === 'move' &&
+      active &&
+      active.team === 'player' &&
+      !active.hasMoved
+    ) {
+      const moverProxy: UnitState = {
+        ...active,
+        stats: { ...active.stats, move: getEffectiveMoveForUnit(state, active) },
+      };
+      const reach = getReachableTiles(state.map, state.units, moverProxy);
+      if (reach.some((r) => r.x === x && r.z === z)) {
+        scene.setPathPreview(findPath(state.map, state.units, moverProxy, x, z));
+      } else {
+        scene.setPathPreview([]);
+      }
+    } else {
+      scene.setPathPreview([]);
+    }
   }
   if (!animBusy) renderAll();
 };
@@ -783,10 +834,17 @@ scene.onTileClick = async (x, z) => {
   if (!active || active.team !== 'player' || hasStatus(active, 'charm')) return;
 
   if (battleMode === 'move' && !active.hasMoved) {
-    const reach = getReachableTiles(state.map, state.units, active);
+    const moverProxy: UnitState = {
+      ...active,
+      stats: { ...active.stats, move: getEffectiveMoveForUnit(state, active) },
+    };
+    const reach = getReachableTiles(state.map, state.units, moverProxy);
     if (reach.some((r) => r.x === x && r.z === z)) {
       executeMove(state, active.id, x, z);
       sfx.playMove();
+      scene.setPathPreview([]);
+      const chestEvs = checkMapObjectOnMove(state, active);
+      if (chestEvs.length > 0) playEvents(chestEvs);
       battleMode = 'idle';
       renderAll();
     }
@@ -796,13 +854,15 @@ scene.onTileClick = async (x, z) => {
   if (battleMode === 'attack' && !active.hasActed) {
     const wpn = active.weaponId ? WEAPONS[active.weaponId] : undefined;
     const target = getUnitAt(state.units, x, z);
-    if (!target || target.team === active.team) return;
+    const hasBarrel = state.mapObjects?.some((o) => !o.triggered && o.kind === 'barrel' && o.x === x && o.z === z);
+    if ((!target || target.team === active.team) && !hasBarrel) return;
+    const bowBonus = getEffectiveBowRangeBonus(state, active);
     const valid = getTargetableTiles(
       state.map,
       active.x,
       active.z,
       wpn?.rangeMin ?? 1,
-      wpn?.rangeMax ?? 1,
+      (wpn?.rangeMax ?? 1) + bowBonus,
       wpn?.vRange ?? 1,
       wpn?.weaponType === 'bow'
     ).some((t) => t.x === x && t.z === z);
@@ -811,6 +871,10 @@ scene.onTileClick = async (x, z) => {
       battleMode = 'idle';
       renderAll();
       await runBasicAttackSequence(active, x, z);
+      if (hasBarrel) {
+        scene.playAttackVfx('fire', active.x, active.z, x, z, 0xf97316, true);
+        sfx.playMagic();
+      }
       animBusy = false;
       renderAll();
     }

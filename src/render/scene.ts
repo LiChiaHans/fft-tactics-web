@@ -3,7 +3,7 @@ import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
-import { Facing, MapData, TileData, UnitState } from '../types/game';
+import { Facing, MapData, MapObjectState, TileData, UnitState } from '../types/game';
 import {
   applyUnitStatusTint,
   buildUnitMesh,
@@ -38,7 +38,7 @@ export type VfxKind =
 
 export type WeatherKind = 'sunny_breeze' | 'rain_storm' | 'snowfall' | 'thunderstorm';
 
-export type HighlightKind = 'move' | 'attack' | 'skill' | 'ally' | 'deploy' | 'selected';
+export type HighlightKind = 'move' | 'attack' | 'skill' | 'ally' | 'deploy' | 'selected' | 'danger';
 
 export interface TileHighlight {
   x: number;
@@ -130,6 +130,7 @@ const HIGHLIGHT_COLORS: Record<HighlightKind, number> = {
   ally: 0x10b981,
   deploy: 0x06b6d4,
   selected: 0xfbbf24,
+  danger: 0xdc2626,
 };
 
 function easeOutCubic(t: number): number {
@@ -167,6 +168,8 @@ export class TacticalScene {
   private wildlifeGroup = new THREE.Group();
   private weatherGroup = new THREE.Group();
   private highlightGroup = new THREE.Group();
+  private pathPreviewGroup = new THREE.Group();
+  private mapObjectGroup = new THREE.Group();
   private unitGroup = new THREE.Group();
   private facingArrowGroup = new THREE.Group();
   private fxGroup = new THREE.Group();
@@ -327,6 +330,8 @@ export class TacticalScene {
       this.wildlifeGroup,
       this.weatherGroup,
       this.highlightGroup,
+      this.pathPreviewGroup,
+      this.mapObjectGroup,
       this.unitGroup,
       this.facingArrowGroup,
       this.fxGroup,
@@ -1904,19 +1909,10 @@ export class TacticalScene {
   }
 
   private buildTileMesh(tile: TileData, wx: number, wz: number): number {
-    const useStage0Painted =
-      this.currentMap !== null &&
-      !this.currentMap.id.includes('crystal') &&
-      !this.currentMap.name.includes('峽谷') &&
-      !this.currentMap.name.includes('機晶') &&
-      !this.currentMap.name.includes('大聖堂') &&
-      !this.currentMap.name.includes('聖城') &&
-      !this.currentMap.name.includes('星骸') &&
-      !this.currentMap.name.includes('神偶');
-    const tex =
-      useStage0Painted || tile.terrain === 'roof'
-        ? getStage0PaintedTileTextures(tile.terrain)
-        : getTerrainTileTextures(tile.terrain);
+    const useStage0Painted = tile.terrain !== 'crystal' && tile.terrain !== 'chasm';
+    const tex = useStage0Painted
+      ? getStage0PaintedTileTextures(tile.terrain)
+      : getTerrainTileTextures(tile.terrain);
     const DIORAMA_BASE_Y = -1.65;
     const topY = tile.terrain === 'chasm' ? 0.05 : tile.height * HEIGHT_STEP;
 
@@ -2179,19 +2175,154 @@ export class TacticalScene {
     for (const hl of highlights) {
       const wp = this.gridToWorld(hl.x, hl.z);
       const topY = this.tileTopY.get(`${hl.x},${hl.z}`) ?? 0.1;
+      const isDanger = hl.kind === 'danger';
       const plane = new THREE.Mesh(
-        new THREE.PlaneGeometry(TILE_SIZE * 0.86, TILE_SIZE * 0.86),
+        new THREE.PlaneGeometry(TILE_SIZE * (isDanger ? 0.92 : 0.86), TILE_SIZE * (isDanger ? 0.92 : 0.86)),
         new THREE.MeshBasicMaterial({
           color: HIGHLIGHT_COLORS[hl.kind],
           transparent: true,
-          opacity: hl.kind === 'selected' ? 0.55 : 0.42,
+          opacity: isDanger ? 0.24 : hl.kind === 'selected' ? 0.55 : 0.42,
           side: THREE.DoubleSide,
           depthWrite: false,
         })
       );
       plane.rotation.x = -Math.PI / 2;
-      plane.position.set(wp.x, topY + 0.025, wp.z);
+      plane.position.set(wp.x, topY + (isDanger ? 0.018 : 0.025), wp.z);
       this.highlightGroup.add(plane);
+    }
+  }
+
+  public setPathPreview(path: Array<{ x: number; z: number }>): void {
+    this.clearAndDisposeGroup(this.pathPreviewGroup);
+    if (path.length < 2) return;
+
+    const dotMat = new THREE.MeshBasicMaterial({
+      color: 0xfef08a,
+      transparent: true,
+      opacity: 0.92,
+      depthWrite: false,
+    });
+    const ringMat = new THREE.MeshBasicMaterial({
+      color: 0x38bdf8,
+      side: THREE.DoubleSide,
+      transparent: true,
+      opacity: 0.85,
+      depthWrite: false,
+    });
+
+    for (let i = 1; i < path.length; i++) {
+      const prev = path[i - 1];
+      const curr = path[i];
+      const wp1 = this.gridToWorld(prev.x, prev.z);
+      const wp2 = this.gridToWorld(curr.x, curr.z);
+      const y1 = (this.tileTopY.get(`${prev.x},${prev.z}`) ?? 0.5) + 0.09;
+      const y2 = (this.tileTopY.get(`${curr.x},${curr.z}`) ?? 0.5) + 0.09;
+
+      // Connecting glowing trail segment
+      const dx = wp2.x - wp1.x;
+      const dz = wp2.z - wp1.z;
+      const len = Math.hypot(dx, dz);
+      const seg = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.04, len), dotMat);
+      seg.position.set((wp1.x + wp2.x) * 0.5, Math.max(y1, y2), (wp1.z + wp2.z) * 0.5);
+      seg.rotation.y = Math.atan2(dx, dz);
+      this.pathPreviewGroup.add(seg);
+
+      // Stepping marker at destination or waypoint
+      const isLast = i === path.length - 1;
+      const marker = new THREE.Mesh(
+        new THREE.RingGeometry(isLast ? 0.24 : 0.14, isLast ? 0.38 : 0.22, isLast ? 4 : 12),
+        isLast ? dotMat : ringMat
+      );
+      marker.rotation.x = -Math.PI / 2;
+      if (isLast) marker.rotation.z = Math.PI / 4;
+      marker.position.set(wp2.x, y2 + 0.02, wp2.z);
+      this.pathPreviewGroup.add(marker);
+    }
+  }
+
+  public syncMapObjects(objects?: MapObjectState[]): void {
+    this.clearAndDisposeGroup(this.mapObjectGroup);
+    if (!objects || objects.length === 0) return;
+
+    const woodTex = getStage0PaintedTileTextures('bridge').top;
+    const chestWoodMat = new THREE.MeshStandardMaterial({ map: woodTex, color: 0x9b6434, roughness: 0.72 });
+    const goldMat = new THREE.MeshStandardMaterial({
+      color: 0xfacc15,
+      emissive: 0xd97706,
+      emissiveIntensity: 0.65,
+      metalness: 0.72,
+      roughness: 0.28,
+    });
+    const barrelMat = new THREE.MeshStandardMaterial({ map: woodTex, color: 0xb9382c, roughness: 0.78 });
+    const ironMat = new THREE.MeshStandardMaterial({ color: 0x1e242c, metalness: 0.7, roughness: 0.45 });
+    const fuseGlowMat = new THREE.MeshStandardMaterial({
+      color: 0xfef08a,
+      emissive: 0xf97316,
+      emissiveIntensity: 2.0,
+    });
+
+    for (const obj of objects) {
+      const wp = this.gridToWorld(obj.x, obj.z);
+      const topY = this.tileTopY.get(`${obj.x},${obj.z}`) ?? 0.5;
+      if (obj.kind === 'chest') {
+        const g = new THREE.Group();
+        g.position.set(wp.x, topY, wp.z);
+        const body = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.36, 0.48), chestWoodMat);
+        body.position.y = 0.18;
+        const trim = new THREE.Mesh(new THREE.BoxGeometry(0.72, 0.08, 0.52), goldMat);
+        trim.position.y = 0.34;
+        const lid = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.24, 0.68, 8, 1, false, 0, Math.PI), chestWoodMat);
+        lid.rotation.z = Math.PI / 2;
+        if (obj.triggered) {
+          lid.position.set(0, 0.42, -0.24);
+          lid.rotation.x = -1.1;
+        } else {
+          lid.position.set(0, 0.36, 0);
+          const clasp = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.16, 0.08), goldMat);
+          clasp.position.set(0, 0.32, 0.25);
+          const glowRing = new THREE.Mesh(
+            new THREE.RingGeometry(0.42, 0.54, 20),
+            new THREE.MeshBasicMaterial({
+              color: 0xfde047,
+              side: THREE.DoubleSide,
+              transparent: true,
+              opacity: 0.55,
+              depthWrite: false,
+              blending: THREE.AdditiveBlending,
+            })
+          );
+          glowRing.rotation.x = -Math.PI / 2;
+          glowRing.position.y = 0.03;
+          g.add(clasp, glowRing);
+        }
+        g.add(body, trim, lid);
+        g.traverse((c) => {
+          if ((c as THREE.Mesh).isMesh) {
+            c.castShadow = true;
+            c.receiveShadow = true;
+          }
+        });
+        this.mapObjectGroup.add(g);
+      } else if (obj.kind === 'barrel' && !obj.triggered) {
+        const g = new THREE.Group();
+        g.position.set(wp.x, topY, wp.z);
+        const keg = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.25, 0.66, 10), barrelMat);
+        keg.position.y = 0.33;
+        const band1 = new THREE.Mesh(new THREE.CylinderGeometry(0.295, 0.295, 0.06, 10), ironMat);
+        band1.position.y = 0.50;
+        const band2 = new THREE.Mesh(new THREE.CylinderGeometry(0.285, 0.285, 0.06, 10), ironMat);
+        band2.position.y = 0.18;
+        const spark = new THREE.Mesh(new THREE.OctahedronGeometry(0.10, 0), fuseGlowMat);
+        spark.position.y = 0.74;
+        g.add(keg, band1, band2, spark);
+        g.traverse((c) => {
+          if ((c as THREE.Mesh).isMesh) {
+            c.castShadow = true;
+            c.receiveShadow = true;
+          }
+        });
+        this.mapObjectGroup.add(g);
+      }
     }
   }
 
