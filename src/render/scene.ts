@@ -2386,6 +2386,85 @@ export class TacticalScene {
     const dx = Math.sign(targetX - coord.x) * 0.45;
     const dz = Math.sign(targetZ - coord.z) * 0.45;
     this.lunges.push({ unitId, dx, dz, age: 0, duration: 0.24 });
+
+    // v2.7: Translucent fading HD-2D attack afterimage ghost clones
+    if (rig) {
+      const isPlayer = unit?.team === 'player';
+      const ghostTint = isPlayer ? 0x93c5fd : 0xfca5a5;
+      for (let i = 1; i <= 2; i++) {
+        const ghostMat = new THREE.SpriteMaterial({
+          map: rig.spriteMaterial.map,
+          color: ghostTint,
+          transparent: true,
+          opacity: i === 1 ? 0.46 : 0.26,
+          depthWrite: false,
+          blending: THREE.AdditiveBlending,
+        });
+        const ghost = new THREE.Sprite(ghostMat);
+        const worldPos = new THREE.Vector3();
+        rig.sprite.getWorldPosition(worldPos);
+        ghost.position.set(
+          worldPos.x - dx * 0.28 * i,
+          worldPos.y,
+          worldPos.z - dz * 0.28 * i
+        );
+        ghost.scale.copy(rig.sprite.scale);
+        this.fxGroup.add(ghost);
+        const initOpacity = ghostMat.opacity;
+        this.vfxList.push({
+          obj: ghost,
+          age: 0,
+          duration: 0.24 + i * 0.07,
+          onUpdate: (p) => {
+            ghostMat.opacity = Math.max(0, initOpacity * (1 - p));
+            ghost.position.y += 0.002;
+          },
+        });
+      }
+    }
+  }
+
+  /** v2.7: Golden Chain-Assist energy arc connecting an adjacent ally to the target + synced lunge. */
+  public playChainAssistLink(allyId: string, targetX: number, targetZ: number): void {
+    const coord = this.unitCoords.get(allyId);
+    if (!coord) return;
+    this.playAttackLunge(allyId, targetX, targetZ);
+
+    const fromWp = this.gridToWorld(coord.x, coord.z);
+    const fromY = (this.tileTopY.get(`${coord.x},${coord.z}`) ?? 0.5) + 0.95;
+    const toWp = this.gridToWorld(targetX, targetZ);
+    const toY = (this.tileTopY.get(`${targetX},${targetZ}`) ?? 0.5) + 0.95;
+
+    const mid = new THREE.Vector3(
+      (fromWp.x + toWp.x) * 0.5,
+      Math.max(fromY, toY) + 0.85,
+      (fromWp.z + toWp.z) * 0.5
+    );
+    const curve = new THREE.QuadraticBezierCurve3(
+      new THREE.Vector3(fromWp.x, fromY, fromWp.z),
+      mid,
+      new THREE.Vector3(toWp.x, toY, toWp.z)
+    );
+    const tubeGeo = new THREE.TubeGeometry(curve, 18, 0.065, 8, false);
+    const tubeMat = new THREE.MeshBasicMaterial({
+      color: 0xfde047,
+      transparent: true,
+      opacity: 0.95,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+    });
+    const beam = new THREE.Mesh(tubeGeo, tubeMat);
+    this.fxGroup.add(beam);
+    this.spawnSparkSpray(toWp.x, toY, toWp.z, 0xfde047, 18, 1.05, 0.45);
+
+    this.vfxList.push({
+      obj: beam,
+      age: 0,
+      duration: 0.42,
+      onUpdate: (p) => {
+        tubeMat.opacity = Math.max(0, 0.95 * (1 - p));
+      },
+    });
   }
 
   private getMagicCircleTexture(): THREE.CanvasTexture {
@@ -3408,6 +3487,11 @@ export class TacticalScene {
       this.chasmMistTex.offset.x = (t * 0.028) % 1;
       this.chasmMistTex.offset.y = Math.sin(t * 0.25) * 0.04;
     }
+
+    // v2.7: Animated flowing water shimmer
+    const waterTex = getStage0PaintedTileTextures('water').top;
+    waterTex.offset.x = (t * 0.055) % 1;
+    waterTex.offset.y = (t * 0.025 + Math.sin(t * 0.9) * 0.015) % 1;
 
     this.hd2dPost.tick(t);
     this.composer.render();

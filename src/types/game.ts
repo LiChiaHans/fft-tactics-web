@@ -154,7 +154,7 @@ export interface WorldMapNode {
   id: string;
   name: string;
   subtitle: string;
-  kind: 'main' | 'side' | 'tavern';
+  kind: 'main' | 'side' | 'tavern' | 'trial';
   stageIndex?: number;
   xPct: number;
   yPct: number;
@@ -420,6 +420,8 @@ export interface BattleState {
   battleLog: string[];
   weather?: WeatherType;
   mapObjects?: MapObjectState[];
+  isTrialMode?: boolean;
+  trialFloor?: number;
 }
 
 export interface AttackPreview {
@@ -435,6 +437,9 @@ export interface AttackPreview {
   weatherMultiplier?: number;
   hitChance?: number;
   counterWarning?: boolean;
+  assistAllyId?: string;
+  assistAllyName?: string;
+  assistBonusDamage?: number;
   statusPreview?: {
     status: StatusEffect;
     chance: number;
@@ -457,6 +462,7 @@ export interface GameEvent {
   x?: number;
   z?: number;
   unitId?: string;
+  assistUnitId?: string;
   text: string;
   color?: string;
   skillId?: string;

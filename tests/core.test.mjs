@@ -1160,4 +1160,90 @@ runTest('getEnemyDangerTiles computes threat area and stages 0/2/4/5 include wal
   }
 });
 
+// 39. v2.7 Chain / Assist Attacks (+25% bonus damage + ally JP/EXP + assistUnitId event)
+runTest('Chain / Assist attack triggers when an adjacent ally flanks the target', () => {
+  const state = core.createInitialBattleState(0);
+  state.phase = 'battle';
+  const attacker = state.units.find((u) => u.team === 'player' && u.race === 'human');
+  const ally = state.units.find((u) => u.team === 'player' && u.id !== attacker.id);
+  const enemy = state.units.find((u) => u.team === 'enemy');
+  assert.ok(attacker && ally && enemy);
+
+  // Move all other units away so only attacker + ally are adjacent to enemy
+  state.units.forEach((u) => {
+    if (u.id !== attacker.id && u.id !== ally.id && u.id !== enemy.id) {
+      u.x = 0;
+      u.z = 0;
+    }
+  });
+  enemy.x = 5;
+  enemy.z = 5;
+  enemy.stats.hp = 500;
+  enemy.stats.maxHp = 500;
+  attacker.x = 4;
+  attacker.z = 5;
+  // First preview WITHOUT adjacent ally
+  ally.x = 1;
+  ally.z = 1;
+  const soloPrev = core.previewAction(state, attacker, enemy);
+  assert.equal(soloPrev.assistAllyId, undefined, 'No assist when ally is far away');
+
+  // Now move ally adjacent to enemy (5, 4)
+  ally.x = 5;
+  ally.z = 4;
+  const chainPrev = core.previewAction(state, attacker, enemy);
+  assert.equal(chainPrev.assistAllyId, ally.id, 'Preview detects adjacent assisting ally');
+  assert.ok(chainPrev.assistBonusDamage > 0, 'Preview includes positive assist bonus damage');
+  assert.ok(chainPrev.expectedAmount > soloPrev.expectedAmount, 'Chain preview damage > solo damage');
+
+  const allyJpBefore = ally.jobJp[ally.job] ?? 0;
+  const allyExpBefore = ally.exp;
+  attacker.hasActed = false;
+  const evs = core.executeBasicAttack(state, attacker.id, enemy.x, enemy.z);
+  const chainEv = evs.find((e) => e.assistUnitId === ally.id);
+  assert.ok(chainEv, 'executeBasicAttack emits Chain Assist event with assistUnitId');
+  assert.ok((ally.jobJp[ally.job] ?? 0) >= allyJpBefore + 20 || (ally.jobLevels[ally.job] ?? 1) > 1, 'Assisting ally earned +20 JP');
+  assert.ok(ally.exp > allyExpBefore || ally.level > 1, 'Assisting ally earned EXP');
+});
+
+// 40. v2.7 Astral Trial Tower (endless floor generation, boss on floor 3, floor progression)
+runTest('Astral Trial Tower generates scaling floors, boss on 3rd floor, and increments trialFloor on victory', () => {
+  const baseState = core.startNewGame();
+  baseState.completedStages.push(0);
+  assert.equal(core.isWorldNodeUnlocked(baseState, 'node_trial_tower'), true, 'Trial Tower unlocks after Stage 0');
+
+  const state = core.loadTrialFloorIntoState(baseState, 1);
+  assert.equal(state.isTrialMode, true, 'isTrialMode enabled');
+  assert.equal(state.trialFloor, 1, 'Starts on Floor 1');
+  assert.ok(state.map.tiles.some((t) => t.terrain === 'roof' && t.walkable), 'Trial map includes walkable 3D roof');
+  assert.ok(state.mapObjects && state.mapObjects.length >= 2, 'Trial map spawns chest and barrel');
+
+  // Defeat all enemies on Floor 1 -> victory increments trialFloor to 2
+  const hero = state.units.find((u) => u.team === 'player');
+  const enemies = state.units.filter((u) => u.team === 'enemy');
+  assert.ok(hero && enemies.length >= 3);
+  enemies.forEach((e, i) => {
+    if (i > 0) {
+      e.alive = false;
+      e.stats.hp = 0;
+    } else {
+      e.stats.hp = 1;
+      hero.x = e.x - 1;
+      hero.z = e.z;
+    }
+  });
+  state.phase = 'battle';
+  hero.hasActed = false;
+  core.executeBasicAttack(state, hero.id, enemies[0].x, enemies[0].z);
+  assert.equal(state.phase, 'victory', 'Clearing all Trial Tower enemies triggers victory');
+  assert.equal(state.trialFloor, 2, 'Trial Tower victory increments trialFloor to 2');
+
+  // Floor 3 spawns a Trial Boss
+  const floor3 = core.loadTrialFloorIntoState(state, 3);
+  assert.ok(
+    floor3.units.some((u) => u.team === 'enemy' && u.id.includes('boss')),
+    'Every 3rd Trial floor spawns a Boss unit'
+  );
+});
+
 console.log(`\nAll ${passed} headless core tests passed!`);

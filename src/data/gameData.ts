@@ -1,5 +1,6 @@
 import type {
   ArmorDef,
+  EnemyVisualKind,
   ItemDef,
   JobDef,
   JobId,
@@ -3027,7 +3028,134 @@ export const WORLD_MAP_NODES: WorldMapNode[] = [
     requiresStages: [5],
     connectedTo: [],
   },
+  {
+    id: 'node_trial_tower',
+    name: '🏛️ 星紋試煉塔',
+    subtitle: '無限樓層・隨機天候與詞綴',
+    kind: 'trial',
+    xPct: 74,
+    yPct: 82,
+    requiresStages: [],
+    connectedTo: [],
+  },
 ];
+
+export function generateTrialStage(floor: number): MapData {
+  const f = Math.max(1, Math.floor(floor));
+  const themes: Array<{ idPrefix: string; title: string; weather: 'sunny_breeze' | 'rain_storm' | 'snowfall' | 'thunderstorm' }> = [
+    { idPrefix: 'trial_bridge', title: '浮空石橋層', weather: 'sunny_breeze' },
+    { idPrefix: 'trial_crystal', title: '星晶峽谷層', weather: 'snowfall' },
+    { idPrefix: 'trial_cathedral', title: '大聖堂迴廊層', weather: 'rain_storm' },
+    { idPrefix: 'trial_astral', title: '星骸神殿層', weather: 'thunderstorm' },
+  ];
+  const theme = themes[(f - 1) % themes.length];
+  const isBossFloor = f % 3 === 0;
+  const scaleHp = 0.72 + f * 0.12;
+  const scaleAtk = 0.74 + f * 0.10;
+  const scaleDef = 0.76 + f * 0.08;
+
+  const tiles = makeGrid(10, 10, (x, z) => {
+    // Walkable 3D flank rooftops
+    if ((x <= 1 && (z === 2 || z === 3)) || (x >= 8 && (z === 6 || z === 7))) {
+      return { height: 3, terrain: 'roof' };
+    }
+    // Central elevated stone/crystal dais
+    if (x >= 3 && x <= 6 && z >= 3 && z <= 5) {
+      return { height: 2, terrain: f % 2 === 0 ? 'crystal' : 'stone' };
+    }
+    if ((x === 0 || x === 9) && (z === 4 || z === 5)) {
+      return { height: 1, terrain: 'water', moveCost: 2 };
+    }
+    return { height: 1, terrain: f % 4 === 3 ? 'stone' : 'grass' };
+  });
+
+  const enemyPool: Array<{
+    name: string;
+    race: RaceId;
+    job: JobId;
+    weaponId: string;
+    armorId: string;
+    enemyVisual: EnemyVisualKind;
+  }> = [
+    { name: '試煉重甲騎士', race: 'human', job: 'knight', weaponId: 'wpn_iron_sword', armorId: 'arm_chainmail', enemyVisual: 'imperial_knight' },
+    { name: '試煉精銳弓手', race: 'elf', job: 'hunter', weaponId: 'wpn_hunter_bow', armorId: 'arm_leather', enemyVisual: 'imperial_archer' },
+    { name: '試煉暗黑魔導', race: 'human', job: 'mage', weaponId: 'wpn_ash_staff', armorId: 'arm_sage_robe', enemyVisual: 'cult_mage' },
+    { name: '試煉暗影刺客', race: 'beastfolk', job: 'thief', weaponId: 'wpn_shadow_dagger', armorId: 'arm_leather_vest', enemyVisual: 'shadow_rogue' },
+    { name: '試煉星晶魔像', race: 'automaton', job: 'runic_sentinel', weaponId: 'wpn_iron_sword', armorId: 'arm_knight_plate', enemyVisual: 'crystal_golem' },
+    { name: '試煉虛空幻術師', race: 'elf', job: 'illusionist', weaponId: 'wpn_astral_orb', armorId: 'arm_sage_robe', enemyVisual: 'void_illusionist' },
+  ];
+
+  const spawnCoords = [
+    { x: 4, z: 2 },
+    { x: 6, z: 2 },
+    { x: 2, z: 3 },
+    { x: 7, z: 3 },
+  ];
+  const count = Math.min(4, 3 + (f >= 4 ? 1 : 0));
+  const enemies: MapData['enemies'] = [];
+  for (let i = 0; i < count; i++) {
+    const pick = enemyPool[(f + i * 2) % enemyPool.length];
+    const isBoss = isBossFloor && i === 0;
+    enemies.push({
+      id: isBoss ? `enm_trial_boss_f${f}` : `enm_trial_f${f}_${i}`,
+      name: isBoss ? `第${f}層守護者・${pick.name}` : pick.name,
+      race: pick.race,
+      job: pick.job,
+      x: spawnCoords[i].x,
+      z: spawnCoords[i].z,
+      facing: 2,
+      weaponId: pick.weaponId,
+      armorId: pick.armorId,
+      enemyVisual: pick.enemyVisual,
+      expReward: 95 + f * 22,
+      dropItems: [{ itemId: i % 2 === 0 ? 'itm_hp_potion' : 'itm_mp_ether', qty: 1 }],
+    });
+  }
+
+  return {
+    id: `${theme.idPrefix}_floor_${f}`,
+    name: `星紋試煉塔・第 ${f} 層`,
+    subtitle: `${theme.title}${isBossFloor ? ' · 頭目試煉' : ' · 無限征討'}`,
+    width: 10,
+    depth: 10,
+    statScale: { hp: scaleHp, atk: scaleAtk, def: scaleDef },
+    victoryCondition: isBossFloor
+      ? { type: 'defeat_boss', bossId: `enm_trial_boss_f${f}`, label: `擊破第 ${f} 層守護者` }
+      : { type: 'rout', label: `清空第 ${f} 層敵軍` },
+    tiles,
+    deploymentTiles: [
+      { x: 3, z: 8 },
+      { x: 4, z: 8 },
+      { x: 5, z: 8 },
+      { x: 6, z: 8 },
+    ],
+    defaultWeather: theme.weather,
+    mapObjects: [
+      {
+        id: `obj_trial_chest_f${f}`,
+        kind: 'chest',
+        x: 9,
+        z: 6,
+        goldReward: 100 + f * 45,
+        itemId: f % 2 === 0 ? 'itm_phoenix_down' : 'itm_mp_ether',
+        label: `試煉塔第${f}層寶箱`,
+      },
+      {
+        id: `obj_trial_barrel_f${f}`,
+        kind: 'barrel',
+        x: 5,
+        z: 3,
+        label: '試煉爆裂桶',
+      },
+    ],
+    enemies,
+    introDialogue: [],
+    victoryDialogue: [],
+    rewardWeapons: [],
+    rewardItems: { itm_hp_potion: 1, itm_mp_ether: 1 },
+    goldReward: 160 + f * 55,
+  };
+}
 
 export const TAVERN_CATALOG: ShopEntry[] = [
   { kind: 'weapon', id: 'wpn_iron_sword', price: 90 },

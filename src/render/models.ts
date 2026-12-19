@@ -85,6 +85,13 @@ function resolveHd2dSpriteSpec(unit: UnitState): { path: string; tint: number; i
       unit.id.includes('god_idol'));
 
   if (unit.team === 'enemy') {
+    const en = unit.name;
+    if (unit.id.includes('god_idol') || en.includes('神偶') || en.includes('機神')) {
+      return { path: './assets/sprites/boss_astral_colossus_hd2d.png', tint: 0xffffff, isBoss: true };
+    }
+    if (unit.id.includes('archbishop') || en.includes('大主教') || en.includes('沃爾德') || en.includes('塞勒斯')) {
+      return { path: './assets/sprites/boss_wald_hd2d.png', tint: 0xffffff, isBoss: true };
+    }
     switch (unit.enemyVisual) {
       case 'imperial_knight':
         return { path: './assets/sprites/enemy_imperial_knight_hd2d.png', tint: 0xffffff, isBoss };
@@ -97,7 +104,7 @@ function resolveHd2dSpriteSpec(unit: UnitState): { path: string; tint: number; i
       case 'crystal_golem':
         return { path: './assets/sprites/enemy_crystal_golem_hd2d.png', tint: 0xffffff, isBoss };
       case 'void_illusionist':
-        return { path: './assets/sprites/enemy_cult_mage_hd2d.png', tint: 0xc7b8ff, isBoss };
+        return { path: './assets/sprites/enemy_void_illusionist_hd2d.png', tint: 0xffffff, isBoss };
     }
     if (unit.job === 'thief' || unit.job === 'sky_raider') {
       return { path: './assets/sprites/enemy_shadow_rogue_hd2d.png', tint: 0xffffff, isBoss };
@@ -105,7 +112,10 @@ function resolveHd2dSpriteSpec(unit: UnitState): { path: string; tint: number; i
     if (unit.job === 'hunter') {
       return { path: './assets/sprites/enemy_imperial_archer_hd2d.png', tint: 0xffffff, isBoss };
     }
-    if (unit.job === 'mage' || unit.job === 'illusionist' || unit.job === 'summoner') {
+    if (unit.job === 'illusionist') {
+      return { path: './assets/sprites/enemy_void_illusionist_hd2d.png', tint: 0xffffff, isBoss };
+    }
+    if (unit.job === 'mage' || unit.job === 'summoner') {
       return { path: './assets/sprites/enemy_cult_mage_hd2d.png', tint: 0xffffff, isBoss };
     }
     if (unit.race === 'automaton') {
@@ -114,7 +124,7 @@ function resolveHd2dSpriteSpec(unit: UnitState): { path: string; tint: number; i
     return { path: './assets/sprites/enemy_imperial_knight_hd2d.png', tint: 0xffffff, isBoss };
   }
 
-  // Player heroes & recruits
+  // Player heroes & Tavern recruits (dedicated v2.7 HD-2D sprites)
   const n = unit.name;
   if (unit.id === 'hero_leo' || n.includes('雷歐') || n.includes('雷恩')) {
     return { path: './assets/sprites/leon_hd2d.png', tint: 0xffffff, isBoss: false };
@@ -128,17 +138,29 @@ function resolveHd2dSpriteSpec(unit: UnitState): { path: string; tint: number; i
   if (unit.id === 'hero_zero' || n.includes('零式') || n.includes('艾可')) {
     return { path: './assets/sprites/echo07_hd2d.png', tint: 0xffffff, isBoss: false };
   }
-  // Tavern recruits fallback to race HD-2D sprite with subtle signature tint
+  if (unit.id.includes('aria') || n.includes('艾莉亞')) {
+    return { path: './assets/sprites/aria_hd2d.png', tint: 0xffffff, isBoss: false };
+  }
+  if (unit.id.includes('lyra') || n.includes('萊拉')) {
+    return { path: './assets/sprites/lyra_hd2d.png', tint: 0xffffff, isBoss: false };
+  }
+  if (unit.id.includes('garok') || n.includes('加洛克')) {
+    return { path: './assets/sprites/garok_hd2d.png', tint: 0xffffff, isBoss: false };
+  }
+  if (unit.id.includes('unit9') || n.includes('九號機')) {
+    return { path: './assets/sprites/unit9_hd2d.png', tint: 0xffffff, isBoss: false };
+  }
+  // Fallback by race
   if (unit.race === 'elf') {
-    return { path: './assets/sprites/sylvia_hd2d.png', tint: 0xe2fbe8, isBoss: false };
+    return { path: './assets/sprites/lyra_hd2d.png', tint: 0xffffff, isBoss: false };
   }
   if (unit.race === 'beastfolk') {
-    return { path: './assets/sprites/balk_hd2d.png', tint: 0xffe4d6, isBoss: false };
+    return { path: './assets/sprites/garok_hd2d.png', tint: 0xffffff, isBoss: false };
   }
   if (unit.race === 'automaton') {
-    return { path: './assets/sprites/echo07_hd2d.png', tint: 0xe0f2fe, isBoss: false };
+    return { path: './assets/sprites/unit9_hd2d.png', tint: 0xffffff, isBoss: false };
   }
-  return { path: './assets/sprites/leon_hd2d.png', tint: 0xfef3c7, isBoss: false };
+  return { path: './assets/sprites/aria_hd2d.png', tint: 0xffffff, isBoss: false };
 }
 
 function tagUnitId(obj: THREE.Object3D, unitId: string): void {

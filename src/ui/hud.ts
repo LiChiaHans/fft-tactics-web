@@ -117,6 +117,7 @@ export interface HudCallbacks {
   onConfirmWaitFacing: (facing: Facing) => void;
   onCancelPerforming?: () => void;
   onNextStage: () => void;
+  onNextTrialFloor?: () => void;
   onRetryStage: () => void;
   onRestartCampaign: () => void;
   onEnterWorldNode?: (nodeId: string) => void;
@@ -291,7 +292,7 @@ export class TacticalHud {
             <div class="title-eyebrow">ASTRAL CHRONICLES · TACTICAL RPG</div>
             <div class="title-heading">星紋斷章：艾爾多利亞戰記</div>
             <div class="title-divider">
-              <span></span><i>◆</i><em class="title-ver">VER 2.6</em><i>◆</i><span></span>
+              <span></span><i>◆</i><em class="title-ver">VER 2.7</em><i>◆</i><span></span>
             </div>
           </div>
           <div class="title-heroes">
@@ -435,40 +436,103 @@ export class TacticalHud {
     `;
   }
 
-  private renderDialogue(ctx: HudRenderContext): string {
-    const lines = ctx.state.map.introDialogue;
-    const line = lines[ctx.dialogueIndex] ?? lines[0];
+  private renderDialogueStage(
+    ctx: HudRenderContext,
+    lines: DialogueLine[],
+    idx: number,
+    isMidBattle: boolean
+  ): string {
+    const line = lines[idx] ?? lines[0];
     if (!line) return '';
+
+    // Find counterpart speaker (most recent different speaker before idx, or next different speaker)
+    let otherLine: DialogueLine | null = null;
+    for (let i = idx - 1; i >= 0; i--) {
+      if (lines[i].speaker !== line.speaker) {
+        otherLine = lines[i];
+        break;
+      }
+    }
+    if (!otherLine) {
+      for (let i = idx + 1; i < lines.length; i++) {
+        if (lines[i].speaker !== line.speaker) {
+          otherLine = lines[i];
+          break;
+        }
+      }
+    }
+
+    const resolvePortrait = (dl: DialogueLine) => {
+      const unitMatch = ctx.state.units.find((u) => u.name === dl.speaker);
+      return getCharacterPortraitUrl(dl.speaker, dl.race ?? unitMatch?.race, unitMatch?.job);
+    };
+    const isRightSideSpeaker = (dl: DialogueLine): boolean => {
+      const u = ctx.state.units.find((x) => x.name === dl.speaker);
+      if (u?.team === 'enemy') return true;
+      if (dl.speaker.includes('沃爾德') || dl.speaker.includes('主教') || dl.speaker.includes('騎士長') || dl.speaker.includes('虛空') || dl.speaker.includes('機神')) {
+        return true;
+      }
+      // If both are allies, anchor the first speaker of the scene on the left and the second on the right
+      const firstSpeaker = lines[0]?.speaker;
+      return dl.speaker !== firstSpeaker;
+    };
+
+    const curOnRight = isRightSideSpeaker(line);
+    const leftLine = curOnRight ? otherLine : line;
+    const rightLine = curOnRight ? line : otherLine;
 
     const raceBadge = line.race
       ? `<span class="badge">${esc(RACES[line.race]?.name ?? '')}</span>`
       : '';
-    const unitMatch = ctx.state.units.find((u) => u.name === line.speaker);
-    const portraitUrl = getCharacterPortraitUrl(
-      line.speaker,
-      line.race ?? unitMatch?.race,
-      unitMatch?.job
-    );
+    const skipId = isMidBattle ? 'btn-mid-dlg-skip' : 'btn-dlg-skip';
+    const nextId = isMidBattle ? 'btn-mid-dlg-next' : 'btn-dlg-next';
+    const nextLabel =
+      idx >= lines.length - 1
+        ? isMidBattle
+          ? '繼續戰鬥 ▶'
+          : '進入戰前整備 ▶'
+        : '下一句 ▶';
 
     return `
-      <div class="panel dialogue-overlay">
-        <div class="dialogue-row">
-          <div class="dialogue-portrait-frame">
-            <img class="dialogue-portrait" src="${portraitUrl}" alt="${esc(line.speaker)}" />
+      <div class="dialogue-stage-wrap" ${isMidBattle ? 'style="z-index:40;"' : ''}>
+        <div class="dialogue-portraits-bar">
+          <div class="dialogue-stage-actor left ${leftLine && leftLine.speaker === line.speaker ? 'active-speaker' : 'dimmed-speaker'}">
+            ${
+              leftLine
+                ? `<div class="dialogue-portrait-frame">
+                     <img class="dialogue-portrait" src="${resolvePortrait(leftLine)}" alt="${esc(leftLine.speaker)}" />
+                   </div>
+                   <div class="dialogue-actor-tag">${esc(leftLine.speaker)}</div>`
+                : ''
+            }
           </div>
+          <div class="dialogue-stage-actor right ${rightLine && rightLine.speaker === line.speaker ? 'active-speaker' : 'dimmed-speaker'}">
+            ${
+              rightLine
+                ? `<div class="dialogue-portrait-frame">
+                     <img class="dialogue-portrait" src="${resolvePortrait(rightLine)}" alt="${esc(rightLine.speaker)}" />
+                   </div>
+                   <div class="dialogue-actor-tag">${esc(rightLine.speaker)}</div>`
+                : ''
+            }
+          </div>
+        </div>
+        <div class="panel dialogue-overlay dialogue-stage-box">
           <div class="dialogue-body">
-            <div class="dialogue-speaker">${esc(line.speaker)} ${raceBadge}</div>
+            <div class="dialogue-speaker">${isMidBattle ? '⚔️ ' : ''}${esc(line.speaker)} ${raceBadge}</div>
             <div class="dialogue-text">${esc(line.text)}</div>
             <div class="dialogue-actions">
-              <button class="btn" id="btn-dlg-skip">跳過劇情</button>
-              <button class="btn btn-gold" id="btn-dlg-next">
-                ${ctx.dialogueIndex >= lines.length - 1 ? '進入戰前整備 ▶' : '下一句 ▶'}
-              </button>
+              <button class="btn" id="${skipId}">${isMidBattle ? '跳過對話' : '跳過劇情'}</button>
+              <button class="btn btn-gold" id="${nextId}">${nextLabel}</button>
             </div>
           </div>
         </div>
       </div>
     `;
+  }
+
+  private renderDialogue(ctx: HudRenderContext): string {
+    return this.renderDialogueStage(ctx, ctx.state.map.introDialogue, ctx.dialogueIndex, false);
   }
 
   private renderPrepPanels(ctx: HudRenderContext): string {
@@ -1083,36 +1147,7 @@ export class TacticalHud {
     lines: DialogueLine[],
     idx: number
   ): string {
-    const line = lines[idx] ?? lines[0];
-    if (!line) return '';
-    const raceBadge = line.race
-      ? `<span class="badge">${esc(RACES[line.race]?.name ?? '')}</span>`
-      : '';
-    const unitMatch = ctx.state.units.find((u) => u.name === line.speaker);
-    const portraitUrl = getCharacterPortraitUrl(
-      line.speaker,
-      line.race ?? unitMatch?.race,
-      unitMatch?.job
-    );
-    return `
-      <div class="panel dialogue-overlay" style="z-index:40;">
-        <div class="dialogue-row">
-          <div class="dialogue-portrait-frame">
-            <img class="dialogue-portrait" src="${portraitUrl}" alt="${esc(line.speaker)}" />
-          </div>
-          <div class="dialogue-body">
-            <div class="dialogue-speaker">⚔️ ${esc(line.speaker)} ${raceBadge}</div>
-            <div class="dialogue-text">${esc(line.text)}</div>
-            <div class="dialogue-actions">
-              <button class="btn" id="btn-mid-dlg-skip">跳過對話</button>
-              <button class="btn btn-gold" id="btn-mid-dlg-next">
-                ${idx >= lines.length - 1 ? '繼續戰鬥 ▶' : '下一句 ▶'}
-              </button>
-            </div>
-          </div>
-        </div>
-      </div>
-    `;
+    return this.renderDialogueStage(ctx, lines, idx, true);
   }
 
   private renderUnitCard(unit: UnitState, tile: TileData | null): string {
@@ -1252,6 +1287,11 @@ export class TacticalHud {
                 ${esc(preview.facingLabel)}
               </span>
               ${preview.weatherLabel ? `<span class="badge badge-gold">${esc(preview.weatherLabel)}</span>` : ''}
+              ${
+                preview.assistAllyName && preview.assistBonusDamage
+                  ? `<span class="badge badge-gold">🤝 合擊 +${preview.assistBonusDamage} (${esc(preview.assistAllyName)})</span>`
+                  : ''
+              }
               ${stBadgeHtml}
             </div>
           </div>
@@ -1433,8 +1473,13 @@ export class TacticalHud {
           </p>
           <div class="modal-actions">
             ${
+              isWin && ctx.state.isTrialMode
+                ? `<button class="btn btn-gold" id="btn-next-trial">▲ 挑戰第 ${ctx.state.trialFloor ?? 2} 層 ▶</button>`
+                : ''
+            }
+            ${
               isWin && ctx.hasNextStage
-                ? `<button class="btn btn-gold" id="btn-next-stage">前往下一關整備 ▶</button>`
+                ? `<button class="btn ${ctx.state.isTrialMode ? '' : 'btn-gold'}" id="btn-next-stage">${ctx.state.isTrialMode ? '返回世界地圖' : '前往下一關整備 ▶'}</button>`
                 : ''
             }
             <button class="btn btn-primary" id="btn-retry-stage">重新整備本關</button>
@@ -1887,11 +1932,15 @@ export class TacticalHud {
       const kindBadge =
         node.kind === 'tavern'
           ? '🍺 銀秤酒館'
+          : node.kind === 'trial'
+          ? '🗼 無盡試煉'
           : node.kind === 'side'
           ? '🌿 支線'
           : '⚔️ 主線';
       const statusText = !unlocked
         ? '🔒 未解鎖'
+        : node.kind === 'trial'
+        ? `第 ${state.trialFloor ?? 1} 層`
         : cleared
         ? '✓ 已通關'
         : node.kind === 'tavern'
@@ -2430,6 +2479,7 @@ export class TacticalHud {
     });
 
     // Modal
+    q('btn-next-trial')?.addEventListener('click', () => this.cb.onNextTrialFloor?.());
     q('btn-next-stage')?.addEventListener('click', () => this.cb.onNextStage());
     q('btn-retry-stage')?.addEventListener('click', () => this.cb.onRetryStage());
     q('btn-restart-campaign')?.addEventListener('click', () => this.cb.onRestartCampaign());

@@ -18,6 +18,7 @@ import {
   WORLD_MAP_NODES,
   canUnitFly,
   computeUnitStats,
+  generateTrialStage,
   getMasteryRequiredCasts,
 } from '../data/gameData';
 import type {
@@ -205,7 +206,75 @@ export function createInitialBattleState(stageIndex = 0): BattleState {
     battleLog: [],
     weather: stage.defaultWeather ?? 'sunny_breeze',
     mapObjects: (stage.mapObjects ?? []).map((o) => ({ ...o, triggered: false })),
+    isTrialMode: false,
+    trialFloor: 1,
   };
+}
+
+export function loadTrialFloorIntoState(state: BattleState, floor?: number): BattleState {
+  const targetFloor = Math.max(1, floor ?? state.trialFloor ?? 1);
+  const stage = generateTrialStage(targetFloor);
+  const existingPlayers = state.units.filter((u) => u.team === 'player');
+  let deployIdx = 0;
+  const resetPlayers: UnitState[] = existingPlayers.map((u) => {
+    const isDeployed = u.deployed !== false && deployIdx < 4;
+    const dep = isDeployed
+      ? stage.deploymentTiles[deployIdx++] ?? stage.deploymentTiles[0]
+      : { x: -1, z: -1 };
+    const freshStats = computeUnitStats(u.race, u.job, u.weaponId, u.armorId, undefined, u.level, u.passiveSkillId);
+    return {
+      ...u,
+      deployed: isDeployed,
+      x: dep.x,
+      z: dep.z,
+      facing: 0,
+      canFly: canUnitFly(u.race, u.subRace, u.armorId),
+      stats: freshStats,
+      koCountdown: undefined,
+      statuses: [],
+      ct: 0,
+      hasMoved: false,
+      hasActed: false,
+      alive: true,
+    };
+  });
+
+  return {
+    ...state,
+    phase: 'prep',
+    map: stage,
+    units: [...resetPlayers, ...spawnStageEnemies(stage)],
+    activeUnitId: null,
+    turnCount: 1,
+    moveUndoSnapshot: null,
+    battleLog: [],
+    weather: stage.defaultWeather ?? 'sunny_breeze',
+    mapObjects: (stage.mapObjects ?? []).map((o) => ({ ...o, triggered: false })),
+    isTrialMode: true,
+    trialFloor: targetFloor,
+  };
+}
+
+export function findAssistAlly(
+  state: BattleState,
+  attacker: UnitState,
+  target: UnitState
+): UnitState | null {
+  if (attacker.team === target.team) return null;
+  return (
+    state.units.find(
+      (u) =>
+        u.alive &&
+        u.id !== attacker.id &&
+        u.team === attacker.team &&
+        u.deployed !== false &&
+        manhattan({ x: u.x, z: u.z }, { x: target.x, z: target.z }) === 1 &&
+        !hasStatus(u, 'sleep') &&
+        !hasStatus(u, 'petrify') &&
+        !hasStatus(u, 'disable') &&
+        !hasStatus(u, 'charm')
+    ) ?? null
+  );
 }
 
 function spawnStageEnemies(stage: MapData): UnitState[] {
@@ -295,6 +364,8 @@ export function loadStageIntoState(state: BattleState, stageIndex: number): Batt
     battleLog: [],
     weather: stage.defaultWeather ?? 'sunny_breeze',
     mapObjects: (stage.mapObjects ?? []).map((o) => ({ ...o, triggered: false })),
+    isTrialMode: false,
+    trialFloor: 1,
   };
 }
 
@@ -1151,8 +1222,10 @@ export function previewAction(
     );
     const wpn = attacker.weaponId ? WEAPONS[attacker.weaponId] : undefined;
     const isMelee = !wpn || wpn.rangeMax <= 1;
+    const assistAlly = findAssistAlly(state, attacker, target);
+    const assistBonusDamage = assistAlly ? Math.max(3, Math.round(dmg * 0.25)) : 0;
     return {
-      expectedAmount: dmg,
+      expectedAmount: dmg + assistBonusDamage,
       isHeal: false,
       isBlocked: false,
       elevationDiff: elev.diff,
@@ -1161,6 +1234,9 @@ export function previewAction(
       facingLabel: facing.label,
       hitChance: hasStatus(attacker, 'blind') ? 50 : 100,
       counterWarning: isMelee && target.reactionSkillId === 'rx_counter' && !hasStatus(target, 'disable'),
+      assistAllyId: assistAlly?.id,
+      assistAllyName: assistAlly?.name,
+      assistBonusDamage: assistBonusDamage > 0 ? assistBonusDamage : undefined,
     };
   }
 
@@ -1637,15 +1713,36 @@ export function executeBasicAttack(state: BattleState, attackerId: string, targe
   const preview = previewAction(state, attacker, target);
   const wpn = attacker.weaponId ? WEAPONS[attacker.weaponId] : undefined;
   const isMelee = !wpn || wpn.rangeMax <= 1;
+  const assistAlly = preview.assistAllyId
+    ? state.units.find((u) => u.id === preview.assistAllyId && u.alive)
+    : undefined;
+  const baseDmg = Math.max(1, preview.expectedAmount - (preview.assistBonusDamage ?? 0));
   applyDamageWithReactions(
     state,
     attacker,
     target,
-    preview.expectedAmount,
+    baseDmg,
     isMelee,
     events,
     preview.facingRelation === 'back' ? ' 背刺!' : ''
   );
+
+  // Chain Assist follow-up strike from adjacent ally!
+  if (assistAlly && target.alive && preview.assistBonusDamage && preview.assistBonusDamage > 0) {
+    assistAlly.facing = computeFacingToward(assistAlly.x, assistAlly.z, target.x, target.z, assistAlly.facing);
+    events.push({
+      type: 'status',
+      unitId: target.id,
+      assistUnitId: assistAlly.id,
+      x: target.x,
+      z: target.z,
+      text: `🤝 連攜合擊 (${assistAlly.name})!`,
+      color: '#fde047',
+    });
+    applyDamageWithReactions(state, assistAlly, target, preview.assistBonusDamage, false, events, ' 合擊!');
+    grantJobJp(state, assistAlly, 20, events);
+    grantUnitExp(assistAlly, 15, events);
+  }
 
   if (target.alive) {
     if (removeStatus(target, 'sleep')) {
@@ -2052,7 +2149,9 @@ export function checkBattleEnd(state: BattleState, events: GameEvent[] = []): vo
 
   if (victory) {
     state.phase = 'victory';
-    if (!state.completedStages.includes(state.stageIndex)) {
+    if (state.isTrialMode) {
+      state.trialFloor = (state.trialFloor ?? 1) + 1;
+    } else if (!state.completedStages.includes(state.stageIndex)) {
       state.completedStages.push(state.stageIndex);
     }
     state.gold += state.map.goldReward ?? 180;

@@ -27,6 +27,7 @@ import {
   listSaveSlots,
   loadFromSlot,
   loadStageIntoState,
+  loadTrialFloorIntoState,
   moveUnitInPrep,
   previewAction,
   recruitHeroFromTavern,
@@ -101,6 +102,10 @@ function playEvents(events: GameEvent[]): void {
   for (const ev of events) {
     if (ev.x !== undefined && ev.z !== undefined) {
       scene.spawnFloatingText(ev.x, ev.z, ev.text, ev.color);
+      if (ev.assistUnitId) {
+        scene.playChainAssistLink(ev.assistUnitId, ev.x, ev.z);
+        sfx.playMastery();
+      }
       if (ev.type === 'skill_mastered') {
         scene.spawnMasteryBurst(ev.x, ev.z);
         sfx.playMastery();
@@ -553,10 +558,32 @@ const hud = new TacticalHud(hudRoot, {
     saveGame(state);
     renderAll();
   },
+  onNextTrialFloor: () => {
+    sfx.playUiClick();
+    state = loadTrialFloorIntoState(state, state.trialFloor ?? 1);
+    dialogueIndex = 0;
+    prepSelectedUnitId = state.units.find((u) => u.team === 'player' && u.deployed !== false)?.id ?? null;
+    battleMode = 'idle';
+    scene.loadMap(state.map);
+    saveGame(state);
+    renderAll();
+  },
   onEnterWorldNode: (nodeId: string) => {
     if (!isWorldNodeUnlocked(state, nodeId)) return;
     const node = WORLD_MAP_NODES.find((n) => n.id === nodeId);
-    if (!node || node.stageIndex === undefined) return;
+    if (!node) return;
+    if (node.kind === 'trial') {
+      sfx.playUiClick();
+      state = loadTrialFloorIntoState(state, state.trialFloor ?? 1);
+      dialogueIndex = 0;
+      prepSelectedUnitId = state.units.find((u) => u.team === 'player' && u.deployed !== false)?.id ?? null;
+      battleMode = 'idle';
+      scene.loadMap(state.map);
+      saveGame(state);
+      renderAll();
+      return;
+    }
+    if (node.stageIndex === undefined) return;
     sfx.playUiClick();
     state = loadStageIntoState(state, node.stageIndex);
     dialogueIndex = 0;
@@ -584,7 +611,11 @@ const hud = new TacticalHud(hudRoot, {
   },
   onRetryStage: () => {
     sfx.playUiClick();
-    state = loadStageIntoState(state, state.stageIndex);
+    if (state.isTrialMode) {
+      state = loadTrialFloorIntoState(state, state.trialFloor ?? 1);
+    } else {
+      state = loadStageIntoState(state, state.stageIndex);
+    }
     state.phase = 'prep';
     battleMode = 'idle';
     scene.loadMap(state.map);
